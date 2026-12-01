@@ -55,6 +55,8 @@ export const ADMIN_NAV_GROUPS = [
   },
   { label: 'Account', items: [{ to: '/settings/profile', label: 'My profile', icon: UserRound, ready: true }] },
   { label: 'Assistant', items: [ASSISTANT] },
+  // The system switches (e.g. letting instructors use their own grading criteria). `end`: its sub-pages have their own links above.
+  { label: 'Preferences', items: [{ to: '/settings', label: 'Settings', icon: Settings, end: true, ready: true }] },
 ];
 
 export const navGroupsFor = (role) => (role === 'ADMIN' ? ADMIN_NAV_GROUPS : NAV_GROUPS);

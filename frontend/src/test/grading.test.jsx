@@ -18,6 +18,7 @@ vi.mock('../services/gradingApi', () => ({
   getConfiguration: vi.fn(),
   getConfigurationVersions: vi.fn(),
   saveConfiguration: vi.fn(),
+  saveOwnCriteria: vi.fn(),
   exportClassGrades: vi.fn(),
   exportStudentReport: vi.fn(),
   getGradeShare: vi.fn().mockResolvedValue({ share: null, student: { fullName: 'Bautista, Ana', email: null }, emailAvailable: false }),
@@ -303,5 +304,77 @@ describe('grading criteria settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save as new version' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save and recalculate' }));
     expect(await screen.findByText('Midterm and Finals weights must add up to 100%')).toBeInTheDocument();
+  });
+
+  describe('an instructor\'s own weights (when the administrator allows them)', () => {
+    const equal = (periods) => Object.fromEntries(Object.entries(periods).map(([p, v]) => [p, { ...v, components: v.components.map((c) => ({ ...c, weight: 25 })) }]));
+    const saved = { periodWeights: { MIDTERM: 50, FINALS: 50 }, periods: equal(activeConfig.periods), updatedAt: '2026-11-20T00:00:00Z' };
+
+    it('sets own weights: labels stay fixed, totals must be 100%, and saving puts them in use', async () => {
+      vi.mocked(gradingApi.getConfiguration).mockResolvedValue({ ...activeConfig, ownCriteria: { allowed: true, inUse: false, saved: null } });
+      vi.mocked(gradingApi.saveOwnCriteria).mockResolvedValue({ ownCriteria: { allowed: true, inUse: true, saved }, classesToRecalculate: 2 });
+      renderApp('/settings/grading');
+
+      expect(await screen.findByRole('heading', { name: /version 1/ })).toBeInTheDocument();
+      expect(screen.getByText(/Your classes currently use the/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Use my own weights' })).not.toBeInTheDocument(); // nothing saved yet
+      await userEvent.click(screen.getByRole('button', { name: 'Set my own weights' }));
+
+      expect(screen.getByRole('heading', { name: 'My grading criteria' })).toBeInTheDocument();
+      expect(screen.queryByLabelText('Midterm component 1 label')).not.toBeInTheDocument(); // only weights are the instructor's
+      expect(screen.queryByLabelText('Reason for this change')).not.toBeInTheDocument();
+
+      const midterm = screen.getByLabelText('Midterm weight (%)');
+      await userEvent.clear(midterm);
+      await userEvent.type(midterm, '50');
+      expect(screen.getByRole('button', { name: 'Save and use my weights' })).toBeDisabled();
+      const finals = screen.getByLabelText('Finals weight (%)');
+      await userEvent.clear(finals);
+      await userEvent.type(finals, '50');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save and use my weights' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Grade your classes with your own weights?' });
+      expect(dialog).toHaveTextContent('your classes');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save and recalculate' }));
+
+      await waitFor(() => expect(gradingApi.saveOwnCriteria).toHaveBeenCalledWith({
+        inUse: true,
+        periodWeights: { MIDTERM: 50, FINALS: 50 },
+        componentWeights: { MIDTERM: { ATTENDANCE: 10, WRITTEN: 30, PERFORMANCE: 20, EXAM: 40 }, FINALS: { ATTENDANCE: 10, WRITTEN: 30, PERFORMANCE: 20, EXAM: 40 } },
+      }));
+      expect(gradingApi.saveConfiguration).not.toHaveBeenCalled();
+      expect(await screen.findByText(/Your own weights are now used for your 2 classes/)).toBeInTheDocument();
+    });
+
+    it('shows the weights in use and switches between own and shared without losing them', async () => {
+      vi.mocked(gradingApi.getConfiguration).mockResolvedValue({ ...activeConfig, ownCriteria: { allowed: true, inUse: true, saved } });
+      vi.mocked(gradingApi.saveOwnCriteria).mockResolvedValue({ ownCriteria: { allowed: true, inUse: false, saved }, classesToRecalculate: 2 });
+      renderApp('/settings/grading');
+
+      expect(await screen.findByRole('heading', { name: 'My grading criteria' })).toBeInTheDocument();
+      expect(screen.getByText(/based on shared criteria version 1/)).toBeInTheDocument();
+      expect(screen.getAllByText('50%')).toHaveLength(2); // own period weights, not the shared 40 / 60
+      expect(screen.getAllByText('25%').length).toBe(8);
+      expect(screen.getByRole('button', { name: 'Edit my weights' })).toBeInTheDocument();
+
+      vi.mocked(gradingApi.getConfiguration).mockResolvedValue({ ...activeConfig, ownCriteria: { allowed: true, inUse: false, saved } });
+      await userEvent.click(screen.getByRole('button', { name: 'Use the shared criteria' }));
+      await waitFor(() => expect(gradingApi.saveOwnCriteria).toHaveBeenCalledWith({ inUse: false }));
+      expect(await screen.findByText(/Your classes now use the shared criteria. Your own weights are kept/)).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: /version 1/ })).toBeInTheDocument();
+      expect(screen.getAllByText('60%').length).toBeGreaterThan(0);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Use my own weights' }));
+      await waitFor(() => expect(gradingApi.saveOwnCriteria).toHaveBeenLastCalledWith({ inUse: true }));
+    });
+
+    it('offers nothing while the administrator has it turned off, even with weights saved earlier', async () => {
+      vi.mocked(gradingApi.getConfiguration).mockResolvedValue({ ...activeConfig, ownCriteria: { allowed: false, inUse: false, saved } });
+      renderApp('/settings/grading');
+      expect(await screen.findByRole('heading', { name: /version 1/ })).toBeInTheDocument();
+      expect(screen.getByText(/set by the administrator and apply to all classes/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /my own weights|my weights/i })).not.toBeInTheDocument();
+      expect(screen.getAllByText('40%').length).toBeGreaterThan(0);
+    });
   });
 });

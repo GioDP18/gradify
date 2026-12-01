@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { History, Lock, Pencil, RotateCcw, ShieldCheck } from 'lucide-react';
+import { History, Lock, Pencil, RotateCcw, ShieldCheck, UserCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { useGradingConfiguration, useGradingConfigurationVersions, useSaveConfiguration } from '../../hooks/useGrading';
+import { useGradingConfiguration, useGradingConfigurationVersions, useSaveConfiguration, useSaveOwnCriteria } from '../../hooks/useGrading';
 import { useUnsavedChangesPrompt } from '../../hooks/useUnsavedChangesPrompt';
 import { useToast } from '../../components/common/Toast';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
@@ -39,8 +39,18 @@ export default function GradingSettingsPage() {
   const toast = useToast();
   const { user } = useAuth();
   // One shared set of criteria (D21): everyone reads it, only the administrator changes it.
-  const canEdit = user?.role === 'ADMIN';
+  // When the administrator allows it, an instructor can also grade their classes with their own weights.
+  const isAdmin = user?.role === 'ADMIN';
   const { data: config, isPending, error, refetch } = useGradingConfiguration();
+  const own = config?.ownCriteria;
+  const ownAllowed = !isAdmin && Boolean(own?.allowed);
+  const ownInUse = ownAllowed && Boolean(own?.inUse && own?.saved);
+  const canEdit = isAdmin || ownAllowed;
+  /** The instructor's saved weights laid over the shared criteria (null when there are none). */
+  const mine = useMemo(() => (config && own?.saved ? { ...config, periodWeights: own.saved.periodWeights, periods: own.saved.periods } : null), [config, own]);
+  /** What the page shows: the instructor's own weights while they are in use, otherwise the shared criteria. */
+  const shown = ownInUse ? mine : config;
+  const saveOwn = useSaveOwnCriteria();
   const versionsQuery = useGradingConfigurationVersions();
   const save = useSaveConfiguration();
   const [editing, setEditing] = useState(false);
@@ -49,10 +59,10 @@ export default function GradingSettingsPage() {
   const [serverErrors, setServerErrors] = useState([]);
 
   useEffect(() => {
-    if (config && !editing) setForm(toForm(config));
-  }, [config, editing]);
+    if (shown && !editing) setForm(toForm(shown));
+  }, [shown, editing]);
 
-  const dirty = useMemo(() => editing && config && form && JSON.stringify({ ...form, notes: '' }) !== JSON.stringify(toForm(config)), [editing, config, form]);
+  const dirty = useMemo(() => editing && shown && form && JSON.stringify({ ...form, notes: '' }) !== JSON.stringify(toForm(shown)), [editing, shown, form]);
   const leavePrompt = useUnsavedChangesPrompt(Boolean(dirty));
 
   if (isPending || !form) {
@@ -71,7 +81,42 @@ export default function GradingSettingsPage() {
   const setComponent = (period, index, field, value) =>
     setForm((f) => ({ ...f, periods: { ...f.periods, [period]: f.periods[period].map((c, i) => (i === index ? { ...c, [field]: value } : c)) } }));
 
+  const busy = save.isPending || saveOwn.isPending;
+  const classCount = (n) => `${n} class${n === 1 ? '' : 'es'}`;
+
+  /** An instructor saves their own weights (which also puts them in use). */
+  const submitOwn = async () => {
+    setServerErrors([]);
+    try {
+      const result = await saveOwn.mutateAsync({
+        inUse: true,
+        periodWeights: Object.fromEntries(PERIODS.map((p) => [p.key, Number(form.periodWeights[p.key])])),
+        componentWeights: Object.fromEntries(PERIODS.map((p) => [p.key, Object.fromEntries(form.periods[p.key].map((c) => [c.key, Number(c.weight)]))])),
+      });
+      toast.success(`Your own weights are now used for your ${classCount(result.classesToRecalculate)}. Grades update automatically.`);
+      setConfirmOpen(false);
+      setEditing(false);
+    } catch (err) {
+      setConfirmOpen(false);
+      setServerErrors(Array.isArray(err.details) && err.details.length ? err.details.map((d) => d.message) : [err.message]);
+    }
+  };
+
+  /** Switches between the shared criteria and the instructor's saved weights (nothing is deleted). */
+  const switchOwn = async (on) => {
+    setServerErrors([]);
+    try {
+      const result = await saveOwn.mutateAsync({ inUse: on });
+      toast.success(on
+        ? `Your own weights are now used for your ${classCount(result.classesToRecalculate)}. Grades update automatically.`
+        : 'Your classes now use the shared criteria. Your own weights are kept. Grades update automatically.');
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
   const submit = async () => {
+    if (!isAdmin) return submitOwn();
     setServerErrors([]);
     const changes = {
       periodWeights: Object.fromEntries(PERIODS.map((p) => [p.key, Number(form.periodWeights[p.key])])),
@@ -102,35 +147,66 @@ export default function GradingSettingsPage() {
       {leavePrompt}
       <div className="evsu-page-header">
         <div>
-          <h2 className="h5 mb-1">Criteria for grading — version {config.version}</h2>
+          <h2 className="h5 mb-1">{ownInUse || (editing && !isAdmin) ? 'My grading criteria' : `Criteria for grading — version ${config.version}`}</h2>
           <p className="text-muted-evsu small mb-0">
-            Active since {new Date(config.effectiveDate).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })}
-            {config.notes ? ` · ${config.notes}` : ''}
+            {ownInUse || (editing && !isAdmin) ? (
+              <>Your own weights{own?.saved ? `, last changed ${new Date(own.saved.updatedAt).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })}` : ''} · based on shared criteria version {config.version}</>
+            ) : (
+              <>
+                Active since {new Date(config.effectiveDate).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })}
+                {config.notes ? ` · ${config.notes}` : ''}
+              </>
+            )}
           </p>
         </div>
-        {!canEdit ? null : !editing ? (
+        {!canEdit ? null : !editing && !isAdmin ? (
+          <div className="d-flex flex-wrap gap-2">
+            {ownInUse && <button type="button" className="btn btn-light" onClick={() => switchOwn(false)} disabled={busy}>Use the shared criteria</button>}
+            {!ownInUse && mine && <button type="button" className="btn btn-light" onClick={() => switchOwn(true)} disabled={busy}>Use my own weights</button>}
+            <button type="button" className="btn btn-outline-primary d-inline-flex align-items-center gap-2" disabled={busy} onClick={() => { setForm(toForm(mine ?? config)); setEditing(true); }}>
+              <Pencil size={16} aria-hidden="true" /> {mine ? 'Edit my weights' : 'Set my own weights'}
+            </button>
+          </div>
+        ) : !editing ? (
           <button type="button" className="btn btn-outline-primary d-inline-flex align-items-center gap-2" onClick={() => { setForm(toForm(config)); setEditing(true); }}>
             <Pencil size={16} aria-hidden="true" /> Edit weights
           </button>
         ) : (
           <div className="d-flex flex-wrap gap-2">
-            {official && (
+            {!isAdmin && (
+              <button type="button" className="btn btn-light d-inline-flex align-items-center gap-2" onClick={() => setForm(toForm(config))}>
+                <RotateCcw size={16} aria-hidden="true" /> Start from the shared weights
+              </button>
+            )}
+            {isAdmin && official && (
               <button type="button" className="btn btn-light d-inline-flex align-items-center gap-2" onClick={() => setForm({ ...toForm(official), notes: 'Restored official EVSU criteria' })}>
                 <RotateCcw size={16} aria-hidden="true" /> Use official criteria
               </button>
             )}
             <button type="button" className="btn btn-light" onClick={() => { setEditing(false); setServerErrors([]); }}>Cancel</button>
-            <button type="button" className="btn btn-primary" onClick={() => setConfirmOpen(true)} disabled={!valid || !dirty}>Save as new version</button>
+            <button type="button" className="btn btn-primary" onClick={() => setConfirmOpen(true)} disabled={!valid || (isAdmin && !dirty)}>{isAdmin ? 'Save as new version' : 'Save and use my weights'}</button>
           </div>
         )}
       </div>
 
-      {canEdit ? (
+      {isAdmin ? (
         <div className="alert alert-info small d-flex gap-2" role="note">
           <ShieldCheck size={18} className="flex-shrink-0 mt-1" aria-hidden="true" />
           <span>
             Version 1 is the official EVSU <em>Criteria for Grading</em>. A change creates a new version (earlier versions are never altered)
             and applies to <strong>every instructor&apos;s classes</strong>. Their grades are recalculated with the new weights automatically.
+            {own?.allowed && <> Instructors are allowed to use their own weights (Settings &gt; Grading); the classes of those who do keep their own weights.</>}
+          </span>
+        </div>
+      ) : ownAllowed ? (
+        <div className="alert alert-info small d-flex gap-2" role="note">
+          <UserCheck size={18} className="flex-shrink-0 mt-1" aria-hidden="true" />
+          <span>
+            {ownInUse
+              ? <>Your classes are graded with <strong>your own weights</strong>, shown below.</>
+              : <>The administrator lets instructors use their own weights. Your classes currently use the <strong>shared criteria</strong>, shown below.</>}{' '}
+            Only the weights can be your own: the components, the grade conversion and the INC rule are the same for everyone.
+            Switching back and forth keeps your saved weights, and your grades are recalculated automatically.
           </span>
         </div>
       ) : (
@@ -162,7 +238,7 @@ export default function GradingSettingsPage() {
               {editing ? (
                 <input id={`pw-${p.key}`} className="form-control" inputMode="decimal" value={form.periodWeights[p.key]} onChange={(e) => setPeriodWeight(p.key, e.target.value)} />
               ) : (
-                <p id={`pw-${p.key}`} className="h5 mb-0">{config.periodWeights[p.key]}%</p>
+                <p id={`pw-${p.key}`} className="h5 mb-0">{shown.periodWeights[p.key]}%</p>
               )}
             </div>
           ))}
@@ -184,7 +260,7 @@ export default function GradingSettingsPage() {
                   {form.periods[p.key].map((c, i) => (
                     <tr key={c.key}>
                       <td data-label="Component">
-                        {editing ? (
+                        {editing && isAdmin ? (
                           <input className="form-control form-control-sm" aria-label={`${p.label} component ${i + 1} label`} value={c.label} maxLength={60}
                             onChange={(e) => setComponent(p.key, i, 'label', e.target.value)} />
                         ) : c.label}
@@ -204,7 +280,7 @@ export default function GradingSettingsPage() {
         ))}
       </div>
 
-      {editing && (
+      {editing && isAdmin && (
         <div className="evsu-card p-3 p-md-4 mb-3">
           <label htmlFor="config-notes" className="form-label">Reason for this change</label>
           <input id="config-notes" className="form-control" maxLength={500} placeholder="e.g. Department memo no. 12, s. 2026" value={form.notes}
@@ -246,7 +322,7 @@ export default function GradingSettingsPage() {
       </div>
 
       <section className="evsu-card p-3 p-md-4" aria-labelledby="versions">
-        <h3 id="versions" className="h6 d-flex align-items-center gap-2"><History size={16} aria-hidden="true" /> Version history</h3>
+        <h3 id="versions" className="h6 d-flex align-items-center gap-2"><History size={16} aria-hidden="true" /> {ownAllowed ? 'Version history of the shared criteria' : 'Version history'}</h3>
         {versionsQuery.isPending && <Skeleton height="3rem" />}
         {versionsQuery.data && (
           <ul className="list-unstyled mb-0">
@@ -268,15 +344,17 @@ export default function GradingSettingsPage() {
 
       <ConfirmDialog
         open={confirmOpen}
-        title="Activate new grading criteria?"
-        message={<>This creates <strong>version {config.version + 1}</strong> for <strong>every instructor</strong>. All grades are recalculated with it. Version {config.version} remains in the history.</>}
-        confirmLabel={save.isPending ? 'Saving…' : 'Save and recalculate'}
+        title={isAdmin ? 'Activate new grading criteria?' : 'Grade your classes with your own weights?'}
+        message={isAdmin
+          ? <>This creates <strong>version {config.version + 1}</strong> for <strong>every instructor</strong>. All grades are recalculated with it. Version {config.version} remains in the history.</>
+          : <>Every grade in <strong>your classes</strong> is recalculated with these weights, including grades students can already see through a shared link. You can go back to the shared criteria at any time.</>}
+        confirmLabel={busy ? 'Saving…' : 'Save and recalculate'}
         tone="primary"
-        busy={save.isPending}
+        busy={busy}
         onConfirm={submit}
         onCancel={() => setConfirmOpen(false)}
       />
-      {save.isPending && <span className="visually-hidden" role="status"><Spinner label="Recalculating grades" /></span>}
+      {busy && <span className="visually-hidden" role="status"><Spinner label="Recalculating grades" /></span>}
     </>
   );
 }

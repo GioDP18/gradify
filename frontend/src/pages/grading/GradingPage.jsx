@@ -254,8 +254,8 @@ export default function GradingPage() {
         <p className="small text-muted-evsu">
           {isOverall
             ? <>Final grade = Midterm × {config.periodWeights.MIDTERM}% + Finals × {config.periodWeights.FINALS}%, converted to the 1.0–5.0 scale.</>
-            : <>Each column shows its official weight; the grade is their weighted sum, converted to the 1.0–5.0 scale.</>}{' '}
-          Criteria version {config.version}. {activeClass && <span className="no-print">Class {formatClassLabel(activeClass)}.</span>}
+            : <>Each column shows its {config.criteria === 'OWN' ? 'weight' : 'official weight'}; the grade is their weighted sum, converted to the 1.0–5.0 scale.</>}{' '}
+          {config.criteria === 'OWN' ? 'Graded with your own weights.' : `Criteria version ${config.version}.`} {activeClass && <span className="no-print">Class {formatClassLabel(activeClass)}.</span>}
         </p>
       )}
 

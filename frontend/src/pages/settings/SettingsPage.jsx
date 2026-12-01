@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, ChevronRight, School, SlidersHorizontal, UserCog, UserRound } from 'lucide-react';
+import { Bot, ChevronRight, School, SlidersHorizontal, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/common/Toast';
 import * as authApi from '../../services/authApi';
-import { useQueryClient } from '@tanstack/react-query';
+import * as adminApi from '../../services/adminApi';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import './settings.css';
 
 /** On/off switch that saves at once. */
@@ -38,16 +39,15 @@ function LinkRow({ to, icon: Icon, title, description }) {
   );
 }
 
-/** Every section, per role (the administrator has no classes, so no General section). */
+/**
+ * The other settings pages, per role. The administrator's sidebar already links to Instructor
+ * accounts and Grading criteria, so they are not repeated here.
+ */
 function sectionsFor(role) {
-  const shared = [
-    { to: '/settings/grading', icon: SlidersHorizontal, title: 'Grading criteria',
-      description: role === 'ADMIN' ? 'Weights per grading period and component for every class, and their version history.' : 'The weights every class is graded with (set by the administrator), and their version history.' },
-    { to: '/settings/profile', icon: UserRound, title: 'My profile', description: 'Your name, email, username, password, and profile photo.' },
-  ];
+  const profile = { to: '/settings/profile', icon: UserRound, title: 'My profile', description: 'Your name, email, username, password, and profile photo.' };
   return role === 'ADMIN'
-    ? [{ to: '/settings/users', icon: UserCog, title: 'Instructor accounts', description: 'Create instructor accounts, disable or re-enable them, and set new passwords.' }, ...shared]
-    : shared;
+    ? [profile]
+    : [{ to: '/settings/grading', icon: SlidersHorizontal, title: 'Grading criteria', description: 'The weights your classes are graded with, and their version history.' }, profile];
 }
 
 export default function SettingsPage() {
@@ -86,6 +86,29 @@ export default function SettingsPage() {
 
   const isAdmin = user?.role === 'ADMIN';
 
+  // The administrator's system settings (instructors never ask for them).
+  const SYSTEM_KEY = ['admin', 'settings'];
+  const system = useQuery({ queryKey: SYSTEM_KEY, queryFn: adminApi.getSettings, enabled: isAdmin });
+  const instructorCriteria = system.data?.instructorCriteria ?? false;
+  const setInstructorCriteria = async (on) => {
+    setSaving(true);
+    queryClient.setQueryData(SYSTEM_KEY, { ...system.data, instructorCriteria: on });
+    try {
+      const result = await adminApi.updateSettings({ instructorCriteria: on });
+      queryClient.setQueryData(SYSTEM_KEY, { instructorCriteria: result.instructorCriteria });
+      queryClient.invalidateQueries({ queryKey: ['grading'] });
+      const using = result.instructorsUsingOwn;
+      toast.success(on
+        ? 'Instructors can now use their own grading criteria.'
+        : `Every class now uses the shared grading criteria.${using ? ` ${using} instructor${using === 1 ? '' : 's'} had their own weights in use; those are kept.` : ''}`);
+    } catch (error) {
+      queryClient.setQueryData(SYSTEM_KEY, { ...system.data, instructorCriteria: !on });
+      toast.error(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="evsu-settings">
       {!isAdmin && (
@@ -111,6 +134,33 @@ export default function SettingsPage() {
       </section>
       )}
 
+      {isAdmin && (
+      <section className="evsu-card p-4 p-md-5" aria-labelledby="settings-grading">
+        <div className="evsu-settings__head">
+          <span className="evsu-setting__icon" aria-hidden="true"><SlidersHorizontal size={18} /></span>
+          <div>
+            <h2 id="settings-grading" className="h5 mb-1">Grading</h2>
+            <p className="small text-muted-evsu mb-0">Who decides the weights classes are graded with.</p>
+          </div>
+        </div>
+        {system.error ? (
+          <p className="small text-danger mb-0" role="alert">This setting could not be loaded. <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={() => system.refetch()}>Try again</button></p>
+        ) : (
+        <SettingSwitch
+          label="Let instructors use their own grading criteria"
+          checked={instructorCriteria}
+          disabled={saving || system.isPending}
+          onChange={setInstructorCriteria}
+          description={instructorCriteria ? (
+            <>On: each instructor can set their own weights in <strong>Grading criteria</strong> and grade their classes with them. Instructors who do not are graded with the shared criteria. Only the weights can differ; the grade conversion and the INC rule stay the same for everyone.</>
+          ) : (
+            <>Off: every class is graded with the shared criteria you set in <strong>Grading criteria</strong>. Weights that instructors saved earlier are kept and apply again if you turn this back on.</>
+          )}
+        />
+        )}
+      </section>
+      )}
+
       <section className="evsu-card p-4 p-md-5" aria-labelledby="settings-assistant">
         <div className="evsu-settings__head">
           <span className="evsu-setting__icon" aria-hidden="true"><Bot size={18} /></span>
@@ -133,7 +183,7 @@ export default function SettingsPage() {
       </section>
 
       <section className="evsu-card p-4 p-md-5" aria-labelledby="settings-more">
-        <h2 id="settings-more" className="h5 mb-3">{isAdmin ? 'Settings' : 'More settings'}</h2>
+        <h2 id="settings-more" className="h5 mb-3">{isAdmin ? 'Account' : 'More settings'}</h2>
         <div className="evsu-settings__links">
           {sectionsFor(user?.role).map((section) => <LinkRow key={section.to} {...section} />)}
         </div>

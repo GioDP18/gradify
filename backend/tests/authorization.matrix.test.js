@@ -44,9 +44,11 @@ const ROUTES = [
 
   r('admin', 'get', '/api/admin/users'), r('admin', 'post', '/api/admin/users'),
   r('admin', 'put', '/api/admin/users/:id/status'), r('admin', 'put', '/api/admin/users/:id/password'),
+  r('admin', 'get', '/api/admin/settings'), r('admin', 'patch', '/api/admin/settings'),
 
   r('staff', 'get', '/api/grading/configuration'), r('staff', 'get', '/api/grading/configuration/versions'),
   r('admin', 'post', '/api/grading/configuration'),
+  r('instructor', 'put', '/api/grading/configuration/mine'),
 
   r('instructor', 'get', '/api/classes'), r('instructor', 'post', '/api/classes'),
   r('instructor', 'get', '/api/classes/:id'), r('instructor', 'put', '/api/classes/:id'), r('instructor', 'delete', '/api/classes/:id'),

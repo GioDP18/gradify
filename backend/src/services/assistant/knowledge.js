@@ -46,7 +46,8 @@ INC = a required score is missing; the report lists the lacking requirements; en
 DRP = dropped; no computed grade.
 "Not computable yet" = a component has no items or sessions in that period; its weight is not moved to the others.
 Grades recalculate automatically when attendance or scores change; if one still shows as pending, click Recalculate (Grading page, or the student's grade report).
-Grades cannot be typed in or overridden: correct the attendance or score instead. Only the administrator changes the weights (Grading criteria; each period's weights must total 100%; saving publishes a new version and recalculates every class). Instructors can read them in Settings > Grading criteria.
+Grades cannot be typed in or overridden: correct the attendance or score instead. The administrator sets the shared weights (Grading criteria; each period's weights must total 100%; saving publishes a new version and recalculates every class). Instructors can read them in Settings > Grading criteria.
+Own weights: only when the administrator has turned on "Let instructors use their own grading criteria", an instructor can open Settings > Grading criteria, click Set my own weights, change the weights (each group must total 100%) and save; their classes are then graded with those weights. Use the shared criteria switches back, and the saved weights are kept. Only weights can differ: the components, the grade conversion and the INC rule are always the shared ones.
 
 GRADING PAGE AND REPORTS
 Grading > choose the class > tabs Midterm, Finals, Final Grade: summary, distribution chart, and the sheet. Click a student's name for the grade report (raw score, maximum, percentage, weight, weighted, computed and rounded percentage, grade, remarks). Search by student number or name; filter beside it. Export with CSV or Excel; Print prints or saves a PDF.
@@ -64,6 +65,7 @@ After many wrong passwords sign-in pauses for 15 minutes. A disabled account can
 
 ADMINISTRATOR
 Instructor accounts: add an instructor (name, email, optional username, temporary password); disable or re-enable an account (records are kept); set a new password (signs that account out everywhere).
+Settings > Grading > "Let instructors use their own grading criteria": on = each instructor may grade their classes with their own weights; off = every class uses the shared criteria (instructors' saved weights are kept for when it is turned on again).
 
 PRIVACY
 Important changes are recorded in an audit log. Nobody can see a password, including the administrator. Gradify never asks for a password by email or chat.

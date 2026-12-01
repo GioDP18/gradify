@@ -3,6 +3,7 @@ import { body, param } from 'express-validator';
 import { validate } from '../middleware/validate.js';
 import { requireTrustedOrigin } from '../middleware/originCheck.js';
 import * as admin from '../services/admin.service.js';
+import { getSystemSettings, updateSystemSettings } from '../services/grading/grading.criteria.service.js';
 import { sendSuccess } from '../utils/response.js';
 import { passwordFitsBcrypt, PASSWORD_TOO_LONG } from '../utils/password.js';
 
@@ -34,6 +35,15 @@ router.put(
   requireTrustedOrigin,
   validate([id, password()]),
   async (req, res) => sendSuccess(res, await admin.resetPassword(req.user.id, req.params.id, req.body.password, req)),
+);
+
+// System settings: { instructorCriteria } = instructors may grade with their own weights.
+router.get('/settings', async (req, res) => sendSuccess(res, await getSystemSettings()));
+router.patch(
+  '/settings',
+  requireTrustedOrigin,
+  validate([body('instructorCriteria').isBoolean({ strict: true }).withMessage('That choice is not valid.')]),
+  async (req, res) => sendSuccess(res, await updateSystemSettings(req.user.id, { instructorCriteria: req.body.instructorCriteria }, req)),
 );
 
 export default router;

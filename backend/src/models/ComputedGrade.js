@@ -41,6 +41,8 @@ const computedGradeSchema = new mongoose.Schema(
 
     configuration: { type: mongoose.Schema.Types.ObjectId, ref: 'GradingConfiguration', default: null },
     configVersion: { type: Number, default: null },
+    // Which weights were used: null/'shared' = the shared criteria, 'own:<n>' = the instructor's own (revision n).
+    criteriaStamp: { type: String, default: null },
     calculationVersion: { type: String, default: null },
 
     components: { type: [componentSchema], default: [] }, // MIDTERM / FINALS breakdown

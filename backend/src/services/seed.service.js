@@ -20,6 +20,8 @@ import '../models/AttendanceSession.js';
 import '../models/AttendanceRecord.js';
 import '../models/assessments.js';
 import '../models/GradingConfiguration.js';
+import '../models/SystemSettings.js';
+import '../models/InstructorCriteria.js';
 import '../models/ComputedGrade.js';
 import '../models/RateLimitHit.js';
 import { checkPasswordStrength, hashPassword, PASSWORD_RULES } from '../utils/password.js';
