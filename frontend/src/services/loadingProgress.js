@@ -22,10 +22,14 @@ export const loadingProgress = {
   },
 };
 
-/** Axios interceptors: each request counts once, including a retry after a token refresh. */
+/**
+ * Axios interceptors: each request counts once, including a retry after a token refresh.
+ * A request sent with `{ progress: false }` is not counted (the page shows its own sign of work,
+ * such as the assistant's typing indicator).
+ */
 export function trackRequests(client) {
   client.interceptors.request.use((config) => {
-    if (!config.__progress) {
+    if (!config.__progress && config.progress !== false) {
       config.__progress = true;
       loadingProgress.start();
     }

@@ -87,6 +87,15 @@ export function useRecalculateStudent() {
   });
 }
 
+/** An instructor saves their own weights and/or switches them on or off. */
+export function useSaveOwnCriteria() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (changes) => gradingApi.saveOwnCriteria(changes),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: gradingKeys.all }),
+  });
+}
+
 export function useSaveConfiguration() {
   const queryClient = useQueryClient();
   return useMutation({

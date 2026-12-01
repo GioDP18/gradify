@@ -10,7 +10,7 @@ import { ApiClientError } from '../services/apiClient';
 
 vi.mock('../services/authApi', () => ({ restoreSession: vi.fn(), login: vi.fn(), logout: vi.fn() }));
 vi.mock('../services/classesApi', () => ({ listClasses: vi.fn().mockResolvedValue([]) }));
-vi.mock('../services/adminApi', () => ({ listAccounts: vi.fn(), createInstructor: vi.fn(), setAccountStatus: vi.fn(), setAccountPassword: vi.fn() }));
+vi.mock('../services/adminApi', () => ({ listAccounts: vi.fn(), createInstructor: vi.fn(), setAccountStatus: vi.fn(), setAccountPassword: vi.fn(), getSettings: vi.fn(), updateSettings: vi.fn() }));
 
 const admin = { id: 'a1', name: 'Registrar Admin', email: 'admin@evsu.edu.ph', role: 'ADMIN', status: 'ACTIVE' };
 const maria = { id: 'u7', name: 'Maria Santos', email: 'maria@evsu.edu.ph', username: 'msantos', role: 'INSTRUCTOR', status: 'ACTIVE', lastLoginAt: null, activeClasses: 2 };
@@ -19,6 +19,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(authApi.restoreSession).mockResolvedValue(admin);
   vi.mocked(adminApi.listAccounts).mockResolvedValue([admin, maria]);
+  vi.mocked(adminApi.getSettings).mockResolvedValue({ instructorCriteria: false });
 });
 
 describe('administrator', () => {
@@ -28,6 +29,7 @@ describe('administrator', () => {
     expect(await screen.findByRole('heading', { name: 'Instructor accounts', level: 1 })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Grading criteria' })).toHaveAttribute('href', '/settings/grading');
+    expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings'); // where the system switches are
     expect(within(nav).queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
     expect(within(nav).queryByRole('link', { name: 'Attendance' })).not.toBeInTheDocument();
     expect(classesApi.listClasses).not.toHaveBeenCalled();
@@ -123,11 +125,55 @@ describe('instructors and settings', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/profile'));
   });
 
-  it('the administrator sees accounts, criteria, and profile on /settings (no class setting)', async () => {
+  it('the administrator sees only the profile link on /settings (accounts and criteria are in the sidebar; no class setting)', async () => {
     vi.mocked(authApi.restoreSession).mockResolvedValue(admin);
     renderApp('/settings');
-    const list = await screen.findByRole('region', { name: 'Settings' });
-    expect(within(list).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/settings/users', '/settings/grading', '/settings/profile']);
+    const list = await screen.findByRole('region', { name: 'Account' });
+    expect(within(list).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/settings/profile']);
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Instructor accounts' })).toHaveAttribute('href', '/settings/users');
+    expect(within(nav).getByRole('link', { name: 'Grading criteria' })).toHaveAttribute('href', '/settings/grading');
     expect(screen.queryByRole('switch', { name: 'Use a working class' })).not.toBeInTheDocument();
+  });
+
+  it('the administrator lets instructors use their own grading criteria, and takes it back', async () => {
+    vi.mocked(authApi.restoreSession).mockResolvedValue(admin);
+    vi.mocked(adminApi.updateSettings).mockResolvedValueOnce({ instructorCriteria: true, instructorsUsingOwn: 0 }).mockResolvedValueOnce({ instructorCriteria: false, instructorsUsingOwn: 2 });
+    renderApp('/settings');
+
+    const toggle = await screen.findByRole('switch', { name: 'Let instructors use their own grading criteria' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).not.toBeChecked(); // off unless turned on
+    expect(screen.getByText(/Off: every class is graded with the shared criteria/)).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    await waitFor(() => expect(adminApi.updateSettings).toHaveBeenCalledWith({ instructorCriteria: true }));
+    expect(toggle).toBeChecked();
+    expect(await screen.findByText('Instructors can now use their own grading criteria.')).toBeInTheDocument();
+    expect(screen.getByText(/On: each instructor can set their own weights/)).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    await waitFor(() => expect(adminApi.updateSettings).toHaveBeenLastCalledWith({ instructorCriteria: false }));
+    expect(toggle).not.toBeChecked();
+    expect(await screen.findByText(/2 instructors had their own weights in use; those are kept/)).toBeInTheDocument();
+  });
+
+  it('puts the switch back when the setting cannot be saved, and instructors never see it', async () => {
+    vi.mocked(authApi.restoreSession).mockResolvedValue(admin);
+    vi.mocked(adminApi.updateSettings).mockRejectedValue(new ApiClientError({ status: 0, code: 'NETWORK_ERROR', message: 'Cannot reach the server.' }));
+    const { unmount } = renderApp('/settings');
+    const toggle = await screen.findByRole('switch', { name: 'Let instructors use their own grading criteria' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await userEvent.click(toggle);
+    expect(await screen.findByText('Cannot reach the server.')).toBeInTheDocument();
+    expect(toggle).not.toBeChecked();
+    unmount();
+
+    vi.mocked(adminApi.getSettings).mockClear();
+    vi.mocked(authApi.restoreSession).mockResolvedValue(instructor);
+    renderApp('/settings');
+    expect(await screen.findByRole('switch', { name: 'Keep chat history' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Let instructors use their own grading criteria' })).not.toBeInTheDocument();
+    expect(adminApi.getSettings).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
@@ -19,6 +19,17 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const toast = useToast();
   const location = useLocation();
+
+  // Each page eases in when the address changes. The animation is restarted on the wrapper itself
+  // (the page is not remounted), so a page keeps its state when only its address changes.
+  const pageRef = useRef(null);
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    page.classList.remove('evsu-page--in');
+    void page.offsetWidth; // let the browser notice the class went away, so adding it starts the animation again
+    page.classList.add('evsu-page--in');
+  }, [location.pathname]);
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => setSidebarOpen(false), [location.pathname]);
@@ -58,9 +69,11 @@ export default function AppLayout() {
           />
           <main id="main-content" className="evsu-content" tabIndex={-1}>
             <WorkingClassBar />
-            <Suspense fallback={<FullPageSpinner label="Loading page…" />}>
-              <Outlet />
-            </Suspense>
+            <div ref={pageRef} className="evsu-page evsu-page--in">
+              <Suspense fallback={<FullPageSpinner label="Loading page…" />}>
+                <Outlet />
+              </Suspense>
+            </div>
           </main>
         </div>
       </div>

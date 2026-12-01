@@ -37,8 +37,9 @@ function header(cls, period, configuration) {
 }
 
 function weightsLine(period, configuration) {
-  if (period === 'OVERALL') return `Official weights: Midterm ${configuration.periodWeights.MIDTERM}% · Finals ${configuration.periodWeights.FINALS}%`;
-  return `Official weights: ${configuration.periods[period].components.map((c) => `${c.label} ${c.weight}%`).join(' · ')}`;
+  const lead = configuration.criteria === 'OWN' ? 'Weights (the instructor’s own criteria)' : 'Official weights';
+  if (period === 'OVERALL') return `${lead}: Midterm ${configuration.periodWeights.MIDTERM}% · Finals ${configuration.periodWeights.FINALS}%`;
+  return `${lead}: ${configuration.periods[period].components.map((c) => `${c.label} ${c.weight}%`).join(' · ')}`;
 }
 
 /** Column definitions shared by CSV and Excel. */

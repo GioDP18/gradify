@@ -61,4 +61,25 @@ describe('top progress bar', () => {
     await expect(failing).rejects.toThrow('offline');
     expect(loadingProgress.getActive()).toBe(0);
   });
+
+  it('does not count a request sent with progress: false (the Chat page shows its own typing indicator)', async () => {
+    const client = axios.create();
+    trackRequests(client);
+    let release;
+    let started = false;
+    client.defaults.adapter = (config) => new Promise((resolve) => { started = true; release = () => resolve({ data: {}, status: 200, statusText: 'OK', headers: {}, config }); });
+    const quiet = client.post('/assistant/chat', {}, { progress: false });
+    await vi.waitFor(() => expect(started).toBe(true));
+    expect(loadingProgress.getActive()).toBe(0);
+    release();
+    await quiet;
+    expect(loadingProgress.getActive()).toBe(0);
+
+    // an ordinary request beside it is still counted, and its end is not thrown off by the quiet one
+    const loud = client.get('/x');
+    await vi.waitFor(() => expect(loadingProgress.getActive()).toBe(1));
+    release();
+    await loud;
+    expect(loadingProgress.getActive()).toBe(0);
+  });
 });

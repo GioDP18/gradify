@@ -11,6 +11,8 @@ export const recalculateStudent = (classId, studentId) => apiClient.post('/gradi
 export const getConfiguration = () => apiClient.get('/grading/configuration').then(data);
 export const getConfigurationVersions = () => apiClient.get('/grading/configuration/versions').then(data);
 export const saveConfiguration = (changes) => apiClient.post('/grading/configuration', changes, { timeout: 120000 }).then(data);
+// An instructor's own weights (only while the administrator allows them): { inUse, periodWeights?, componentWeights? }.
+export const saveOwnCriteria = (changes) => apiClient.put('/grading/configuration/mine', changes).then(data);
 
 // Sharing one student's grading sheet with that student (private link, optional time limit).
 export const getGradeShare = (classId, studentId) => apiClient.get(`/grading/share/${studentId}`, { params: { classId } }).then(data);
