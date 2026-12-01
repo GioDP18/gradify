@@ -329,6 +329,25 @@
   outline: none;
 }
 
+/* ── Moving between pages: the new page fades in and rises a little ── */
+.evsu-page--in {
+  /* "backwards" only: once it has played, no transform is left on the page (dialogs inside stay fixed to the screen). */
+  animation: evsu-page-in 260ms var(--g-ease, ease-out) backwards;
+}
+@keyframes evsu-page-in {
+  from { opacity: 0; transform: translateY(10px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evsu-page--in {
+    animation: none;
+  }
+}
+@media print {
+  .evsu-page--in {
+    animation: none;
+  }
+}
+
 /* ── Small screens: sidebar becomes a drawer ── */
 @media (max-width: 991.98px) {
   .evsu-sidebar {
