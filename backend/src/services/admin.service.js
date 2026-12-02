@@ -9,6 +9,7 @@ import { Class } from '../models/Class.js';
 import { ApiError } from '../utils/ApiError.js';
 import { checkPasswordStrength, hashPassword } from '../utils/password.js';
 import { recordAudit } from './audit.service.js';
+import { sendWelcomeEmail } from './welcomeEmail.service.js';
 
 const fieldError = (field, message) => ApiError.validation([{ field, message }]);
 const MANAGED_ROLES = [ROLES.INSTRUCTOR, ROLES.ADMIN];
@@ -44,8 +45,10 @@ export async function createInstructor(adminId, { name, email, username, passwor
   if (await User.exists({ email })) throw fieldError('email', 'Another account already uses this email.');
   if (username && (await User.exists({ username }))) throw fieldError('username', 'This username is already taken.');
   const user = await User.create({ name, email, username: username || undefined, role: ROLES.INSTRUCTOR, passwordHash: await hashPassword(password) });
-  await recordAudit({ userId: adminId, action: 'USER_CREATE', collection: 'users', recordId: user._id, newValue: user.toPublic(), req });
-  return (await withClassCounts([user]))[0];
+  // The welcome email (greeting, sign-in link and details, first steps). The account stands either way.
+  const welcomeEmail = await sendWelcomeEmail({ name: user.name, email: user.email, username: user.username, password }, req);
+  await recordAudit({ userId: adminId, action: 'USER_CREATE', collection: 'users', recordId: user._id, newValue: user.toPublic(), metadata: { welcomeEmail }, req });
+  return { ...(await withClassCounts([user]))[0], welcomeEmail };
 }
 
 /** Disabling signs the instructor out everywhere; their classes and records are kept. */

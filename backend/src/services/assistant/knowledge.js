@@ -64,7 +64,7 @@ Forgot password (sign-in page): enter your account email, open the emailed link 
 After many wrong passwords sign-in pauses for 15 minutes. A disabled account can only be re-enabled by the administrator.
 
 ADMINISTRATOR
-Instructor accounts: add an instructor (name, email, optional username, temporary password); disable or re-enable an account (records are kept); set a new password (signs that account out everywhere).
+Instructor accounts: add an instructor (name, email, optional username, temporary password): Gradify emails them a welcome message with the sign-in link, their sign-in details, and first steps, and the administrator also sees the details once to hand over if the email could not be sent; disable or re-enable an account (records are kept); set a new password (signs that account out everywhere).
 Settings > Grading > "Let instructors use their own grading criteria": on = each instructor may grade their classes with their own weights; off = every class uses the shared criteria (instructors' saved weights are kept for when it is turned on again).
 
 PRIVACY

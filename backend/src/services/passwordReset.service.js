@@ -46,7 +46,8 @@ function clientOrigin(req) {
   return origin && env.clientUrls.includes(origin) ? origin : env.clientUrls[0];
 }
 
-function frame(title, bodyHtml) {
+/** The shared look of account emails (also used by the welcome email). */
+export function frame(title, bodyHtml) {
   return `<!doctype html>
 <html lang="en"><body style="margin:0;padding:0;background:#f7f0e8;font-family:Segoe UI,Arial,Helvetica,sans-serif;color:#2b1d1a;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f0e8;padding:24px 12px;"><tr><td align="center">
