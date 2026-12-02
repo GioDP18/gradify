@@ -130,6 +130,6 @@ describe('administrator: instructor accounts', () => {
     expect((await teacher.post('/api/admin/users', newInstructor())).status).toBe(403);
     const admin = await adminSession(app);
     expect((await admin.get('/api/classes')).status).toBe(403);
-    expect((await admin.get('/api/grading/configuration')).status).toBe(200); // reads the shared criteria
+    expect((await admin.get('/api/grading/configuration')).status).toBe(403); // grading criteria belong to instructors
   });
 });

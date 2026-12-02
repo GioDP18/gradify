@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Pencil, Plus, Trash2, School } from 'lucide-react';
 import RefreshButton from '../../components/common/RefreshButton';
 import useRefresh from '../../hooks/useRefresh';
-import { ASSESSMENT_TYPES } from '../../config/assessmentTypes';
+import { useAssessmentType } from '../../hooks/useAssessmentType';
 import { useClassContext, formatClassLabel } from '../../context/ClassContext';
 import { useAssessmentList, useCreateAssessment, useUpdateAssessment, useDeleteAssessment } from '../../hooks/useAssessments';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -19,7 +19,7 @@ import { formatDateOnly, formatPercent } from '../../utils/format';
 
 /** Quizzes / activities / examinations list for the working class, per grading period. */
 export default function AssessmentListPage({ typeKey }) {
-  const type = ASSESSMENT_TYPES[typeKey];
+  const type = useAssessmentType(typeKey);
   const toast = useToast();
   const navigate = useNavigate();
   const { activeClass, isLoading: classesLoading } = useClassContext();
@@ -36,6 +36,10 @@ export default function AssessmentListPage({ typeKey }) {
   const createItem = useCreateAssessment(type);
   const updateItem = useUpdateAssessment(type);
   const deleteItem = useDeleteAssessment(type);
+
+  // Midterm and Finals have their own components: this page's component may count in one period only.
+  const usedIn = activeClass?.components?.find((c) => c.key === type.componentKey)?.periods;
+  const counts = !activeClass?.components || (usedIn ? usedIn.includes(period) : false) || (usedIn === undefined && activeClass.components.some((c) => c.key === type.componentKey));
 
   const setParam = (changes) => {
     const next = new URLSearchParams(params);
@@ -112,7 +116,9 @@ export default function AssessmentListPage({ typeKey }) {
         <div className="d-flex flex-wrap align-items-center gap-2">
           <GradingPeriodSelector value={period} onChange={(v) => setParam({ period: v === 'MIDTERM' ? '' : v })} />
           <RefreshButton refresh={refresh} label={`Refresh ${type.title.toLowerCase()}`} />
-          <span className="small text-muted-evsu">Counts toward <strong>{type.component}</strong></span>
+          {counts
+            ? <span className="small text-muted-evsu">Counts toward <strong>{type.component}</strong></span>
+            : <span className="small text-danger" role="note">Not part of this class&apos;s {periodLabel(period)} grading criteria: items here do not count toward the {periodLabel(period)} grade.</span>}
         </div>
         <button type="button" className="btn btn-primary d-inline-flex align-items-center gap-2" onClick={() => setFormTarget({})}>
           <Plus size={18} aria-hidden="true" /> New {type.singular}

@@ -60,8 +60,7 @@ vi.mock('../services/assessmentsApi', () => ({
 vi.mock('../services/gradingApi', () => ({
   getClassGrades: vi.fn().mockResolvedValue({ period: 'MIDTERM', class: { id: 'c1' }, configuration, summary: { totalStudents: 1, complete: 1, incomplete: 0, notComputable: 0, dropped: 0, lapsed: 0, pending: 0, averagePercentage: 84.1, highestGrade: 2.1, lowestGrade: 2.1, passed: 1, distribution: [] }, rows: [gradeRow] }),
   getStudentGrade: vi.fn().mockResolvedValue({ period: 'MIDTERM', configuration, class: { id: 'c1', subjectCode: 'IT 101', subjectTitle: 'Intro', section: 'A', schoolYear: '2026-2027', semester: 'FIRST' }, grade: { ...gradeRow, student: { id: 's1', studentNumber: '2026-001', fullName: 'Bautista, Ana', course: 'BSIT', yearLevel: 1, section: 'A' } } }),
-  getConfiguration: vi.fn().mockResolvedValue(fullConfig),
-  getConfigurationVersions: vi.fn().mockResolvedValue([fullConfig]),
+  getClassCriteria: vi.fn().mockResolvedValue({ ...fullConfig, class: { id: 'c1' }, isDefault: true, updatedAt: null, maxComponents: 12 }),
 }));
 
 async function expectNoViolations(container) {
@@ -95,7 +94,7 @@ describe('accessibility (axe)', () => {
     ['score entry', '/quizzes/q1', () => screen.findByLabelText('Score for Bautista, Ana')],
     ['grading sheet', '/grading', () => screen.findByRole('link', { name: 'Bautista, Ana' })],
     ['grade report', '/grading/midterm/student/s1?classId=c1', () => screen.findByRole('heading', { name: 'Bautista, Ana' })],
-    ['grading criteria', '/grading/settings', () => screen.findByRole('heading', { name: /version 1/ })],
+    ['grading criteria', '/grading/settings', () => screen.findByRole('heading', { name: /Grading criteria of/ })],
     ['manage profile', '/profile', () => screen.findByRole('heading', { name: 'Change password' })],
     ['settings', '/settings', () => screen.findByRole('switch', { name: 'Use a working class' })],
   ])('%s', async (_name, path, ready) => {

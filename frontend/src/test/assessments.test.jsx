@@ -181,3 +181,42 @@ describe('score entry', () => {
     expect(await screen.findByText('Draft — not counted toward grades')).toBeInTheDocument();
   });
 });
+
+describe('components the instructor added to a class', () => {
+  const PROJECTS = 'CUSTOM_ABCDEFGH';
+  const withProjects = {
+    ...sampleClass,
+    components: [
+      { key: 'WRITTEN', label: 'Written Tasks/Quizzes', source: 'writtenQuizzes', periods: ['MIDTERM', 'FINALS'] },
+      { key: PROJECTS, label: 'Projects', source: 'custom', periods: ['MIDTERM'] }, // Midterm only
+    ],
+  };
+  beforeEach(() => vi.mocked(classesApi.listClasses).mockResolvedValue([withProjects]));
+
+  it('the Assessments menu follows the class: its own component is linked, removed ones are not', async () => {
+    renderApp('/classes');
+    const sidebar = await screen.findByRole('complementary', { name: 'Main navigation' });
+    expect(await within(sidebar).findByRole('link', { name: 'Projects' })).toHaveAttribute('href', `/components/${PROJECTS}`);
+    expect(within(sidebar).getByRole('link', { name: 'Written Quizzes' })).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: 'Performance Activities' })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: 'Examinations' })).not.toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: 'Attendance' })).toBeInTheDocument();
+  });
+
+  it('has its own list and score pages, named after the component', async () => {
+    const { router } = renderApp(`/components/${PROJECTS}`);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Projects' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Quiz 1' })).toHaveAttribute('href', `/components/${PROJECTS}/q1`);
+    expect(assessmentsApi.listAssessments).toHaveBeenCalledWith(`/components/${PROJECTS}`, expect.objectContaining({ classId: 'c1', period: 'MIDTERM' }));
+    expect(screen.getByText('Projects', { selector: 'strong' })).toBeInTheDocument(); // "Counts toward Projects"
+
+    // Finals does not use this component in this class: the page says its Finals items do not count.
+    await router.navigate(`/components/${PROJECTS}?period=FINALS`);
+    expect(await screen.findByText(/items here do not count toward the Finals grade/)).toBeInTheDocument();
+
+    await router.navigate(`/components/${PROJECTS}/q1`);
+    expect(await screen.findByLabelText('Score for Bautista, Ana')).toBeInTheDocument();
+    expect(assessmentsApi.getScoreSheet).toHaveBeenCalledWith(`/components/${PROJECTS}`, 'q1');
+    expect(screen.getByRole('link', { name: /All projects/ })).toHaveAttribute('href', `/components/${PROJECTS}`);
+  });
+});

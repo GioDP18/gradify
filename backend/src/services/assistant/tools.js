@@ -12,8 +12,8 @@
  */
 import mongoose from 'mongoose';
 import { ROLES } from '../../models/User.js';
-import { ASSESSMENT_TYPES } from '../../models/assessments.js';
-import { listClasses } from '../class.service.js';
+import { ASSESSMENT_TYPES, customAssessmentType } from '../../models/assessments.js';
+import { getClass, listClasses } from '../class.service.js';
 import { getOverview } from '../dashboard.service.js';
 import { getClassGrades, getStudentGradesAcrossClasses } from '../grading/grading.service.js';
 import { getSummary as getAttendanceSummary } from '../attendance.service.js';
@@ -204,7 +204,7 @@ const INSTRUCTOR_TOOLS = [
   },
   {
     name: 'get_class_records',
-    description: 'What is recorded in one class: attendance sessions and rate per period, and its quizzes, activities and examinations (title, period, date, max score, Draft/Published).',
+    description: 'What is recorded in one class: attendance sessions and rate per period, and its quizzes, activities, examinations and the items of any component the instructor added (title, period, date, max score, Draft/Published).',
     parameters: param({ classId: CLASS_ID }),
     run: async (user, { classId }) => {
       needId(classId, 'classId');
@@ -212,12 +212,18 @@ const INSTRUCTOR_TOOLS = [
         getAttendanceSummary(user.id, { classId }),
         ...Object.values(ASSESSMENT_TYPES).map((type) => createAssessmentService(type).list(user.id, { classId })),
       ]);
-      const [quizzes, activities, examinations] = lists.map((items) => items.slice(0, 60).map((i) => ({ title: i.title, period: i.period, date: i.date, maxScore: i.maxScore, state: i.status, ...(typeof i.stats?.average === 'number' ? { classAverage: round(i.stats.average) } : {}) })));
+      const brief = (items) => items.slice(0, 60).map((i) => ({ title: i.title, period: i.period, date: i.date, maxScore: i.maxScore, state: i.status, ...(typeof i.stats?.average === 'number' ? { classAverage: round(i.stats.average) } : {}) }));
+      const [quizzes, activities, examinations] = lists.map(brief);
+      // Components the instructor added to this class's grading criteria, each with its own items.
+      const added = ((await getClass(user.id, classId)).components ?? []).filter((c) => c.source === 'custom');
+      const otherComponents = [];
+      for (const c of added) otherComponents.push({ component: c.label, items: brief(await createAssessmentService(customAssessmentType(c.key)).list(user.id, { classId })) });
       return {
         attendance: (attendance.periods ?? []).map((p) => ({ period: p.period, sessions: p.sessions, present: p.present, absent: p.absent, excused: p.excused, attendanceRate: round(p.attendanceRate) })),
         writtenQuizzes: quizzes,
         performanceActivities: activities,
         examinations,
+        ...(otherComponents.length ? { otherComponents } : {}),
       };
     },
   },

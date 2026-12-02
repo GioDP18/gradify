@@ -37,7 +37,7 @@ function header(cls, period, configuration) {
 }
 
 function weightsLine(period, configuration) {
-  const lead = configuration.criteria === 'OWN' ? 'Weights (the instructor’s own criteria)' : 'Official weights';
+  const lead = configuration.criteria === 'CLASS' ? 'Weights (this class’s own criteria)' : 'Official weights';
   if (period === 'OVERALL') return `${lead}: Midterm ${configuration.periodWeights.MIDTERM}% · Finals ${configuration.periodWeights.FINALS}%`;
   return `${lead}: ${configuration.periods[period].components.map((c) => `${c.label} ${c.weight}%`).join(' · ')}`;
 }

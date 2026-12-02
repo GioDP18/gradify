@@ -87,7 +87,7 @@ export default function GradeReportBody({ grade: g, config, period }) {
           </div>
         )}
         <p className="small text-muted-evsu mt-3 mb-0">
-          Computed by the EVSU grading engine using {config.criteria === 'OWN' ? 'the instructor’s own weights' : `criteria version ${config.version}`}
+          Computed by the EVSU grading engine using {config.criteria === 'CLASS' ? 'this class’s own grading criteria' : 'the official EVSU grading criteria'}
           {g.lastCalculatedAt ? ` on ${new Date(g.lastCalculatedAt).toLocaleString('en-PH')}` : ''}. The percentage is rounded half-up to a whole number before conversion to the 1.0–5.0 scale.
         </p>
       </section>

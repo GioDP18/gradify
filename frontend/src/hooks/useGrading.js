@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import * as gradingApi from '../services/gradingApi';
+import { classKeys } from './useClasses';
 
 export const gradingKeys = {
   all: ['grading'],
@@ -7,8 +8,7 @@ export const gradingKeys = {
   student: (period, classId, studentId) => ['grading', 'student', period, classId, studentId],
   studentAll: (studentId) => ['grading', 'student-all', studentId],
   share: (classId, studentId) => ['grading-share', classId, studentId],
-  config: () => ['grading', 'config'],
-  versions: () => ['grading', 'versions'],
+  criteria: (classId) => ['grading', 'criteria', classId],
 };
 
 /** Grades are derived data: always ask the engine (it recalculates anything stale first). */
@@ -62,12 +62,9 @@ export function useGradeShareActions(classId, studentId) {
   };
 }
 
-export function useGradingConfiguration() {
-  return useQuery({ queryKey: gradingKeys.config(), queryFn: gradingApi.getConfiguration });
-}
-
-export function useGradingConfigurationVersions() {
-  return useQuery({ queryKey: gradingKeys.versions(), queryFn: gradingApi.getConfigurationVersions });
+/** The grading criteria of one class. */
+export function useClassCriteria(classId) {
+  return useQuery({ queryKey: gradingKeys.criteria(classId), queryFn: () => gradingApi.getClassCriteria(classId), enabled: Boolean(classId) });
 }
 
 export function useRecalculateClass() {
@@ -87,19 +84,18 @@ export function useRecalculateStudent() {
   });
 }
 
-/** An instructor saves their own weights and/or switches them on or off. */
-export function useSaveOwnCriteria() {
+/** Saving (or resetting) a class's criteria changes its grades and its Assessments menu (the class list carries the components). */
+function useCriteriaMutation(mutationFn) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (changes) => gradingApi.saveOwnCriteria(changes),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: gradingKeys.all }),
+    mutationFn,
+    onSuccess: (result, variables) => {
+      queryClient.setQueryData(gradingKeys.criteria(variables.classId), result);
+      queryClient.invalidateQueries({ queryKey: classKeys.all });
+      return queryClient.invalidateQueries({ queryKey: gradingKeys.all });
+    },
   });
 }
 
-export function useSaveConfiguration() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (changes) => gradingApi.saveConfiguration(changes),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: gradingKeys.all }),
-  });
-}
+export const useSaveClassCriteria = () => useCriteriaMutation(({ classId, criteria }) => gradingApi.saveClassCriteria(classId, criteria));
+export const useResetClassCriteria = () => useCriteriaMutation(({ classId }) => gradingApi.resetClassCriteria(classId));

@@ -14,6 +14,7 @@ import { assessmentStatistics } from './assessmentStats.js';
 import { notifySourceChanged } from './grading/grading.events.js';
 import { decimalPlaces } from './grading/grading.utils.js';
 import { findLapsedStudentIds } from './grading/grading.repository.js';
+import { getEffectiveConfiguration, hasComponent } from './grading/grading.criteria.service.js';
 
 const { ObjectId } = mongoose.Types;
 const AUDITED = ['title', 'description', 'instructions', 'period', 'date', 'maxScore', 'status'];
@@ -23,8 +24,19 @@ const AUDITED = ['title', 'description', 'instructions', 'period', 'date', 'maxS
  * All three share these rules; each keeps its own collections.
  */
 export function createAssessmentService(type) {
-  const { Assessment, Score, refField, singular, auditPrefix, collection } = type;
+  const { Assessment, Score, refField, singular, auditPrefix, collection, componentKey } = type;
   const notFound = () => ApiError.notFound(`${singular} not found`);
+  // Items of a component the instructor added share one collection; `component` tells them apart.
+  const scope = componentKey ? { component: componentKey } : {};
+
+  /** An added component must be part of the class's grading criteria to list or create its items. */
+  async function assertComponent(cls) {
+    if (!componentKey) return;
+    const config = await getEffectiveConfiguration(cls);
+    if (!hasComponent(config, componentKey)) {
+      throw ApiError.notFound('This class has no such grading component. It may have been removed from the grading criteria.');
+    }
+  }
 
   const snapshot = (doc) => Object.fromEntries(AUDITED.map((f) => [f, f === 'date' ? formatDateOnly(doc.date) : doc[f] ?? null]));
 
@@ -50,7 +62,7 @@ export function createAssessmentService(type) {
   async function getOwned(instructorId, id, { allowDeleted = false } = {}) {
     if (!mongoose.isValidObjectId(id)) throw notFound();
     const doc = await Assessment.findById(id);
-    if (!doc || (doc.deletedAt && !allowDeleted)) throw notFound();
+    if (!doc || (doc.deletedAt && !allowDeleted) || (componentKey && doc.component !== componentKey)) throw notFound();
     const cls = await getOwnedClass(instructorId, doc.class).catch(() => {
       throw notFound();
     });
@@ -87,8 +99,8 @@ export function createAssessmentService(type) {
   }
 
   async function list(instructorId, { classId, period, status, search }) {
-    await getOwnedClass(instructorId, classId);
-    const filter = { class: classId, deletedAt: null };
+    await assertComponent(await getOwnedClass(instructorId, classId));
+    const filter = { class: classId, deletedAt: null, ...scope };
     if (period) filter.period = period;
     if (status) filter.status = status;
     if (search?.trim()) filter.title = new RegExp(escapeRegex(search.trim()), 'i');
@@ -109,10 +121,12 @@ export function createAssessmentService(type) {
   async function create(instructorId, data, req) {
     const cls = await getOwnedClass(instructorId, data.classId);
     assertActive(cls);
+    await assertComponent(cls);
     const date = validateDate(data.date);
     return runInTransaction(async (session) => {
       const [doc] = await Assessment.create(
         [{
+          ...scope,
           class: cls._id,
           title: data.title,
           description: data.description || null,

@@ -244,7 +244,7 @@ export default function GradingPage() {
           <button type="button" className="btn btn-light d-inline-flex align-items-center gap-2" onClick={() => window.print()} disabled={!data}>
             <Printer size={16} aria-hidden="true" /> Print
           </button>
-          <Link to="/settings/grading" className="btn btn-outline-primary d-inline-flex align-items-center gap-2">
+          <Link to={activeClass ? `/settings/grading?classId=${activeClass.id}` : '/settings/grading'} className="btn btn-outline-primary d-inline-flex align-items-center gap-2">
             <Settings2 size={16} aria-hidden="true" /> Grading criteria
           </Link>
         </div>
@@ -254,8 +254,8 @@ export default function GradingPage() {
         <p className="small text-muted-evsu">
           {isOverall
             ? <>Final grade = Midterm × {config.periodWeights.MIDTERM}% + Finals × {config.periodWeights.FINALS}%, converted to the 1.0–5.0 scale.</>
-            : <>Each column shows its {config.criteria === 'OWN' ? 'weight' : 'official weight'}; the grade is their weighted sum, converted to the 1.0–5.0 scale.</>}{' '}
-          {config.criteria === 'OWN' ? 'Graded with your own weights.' : `Criteria version ${config.version}.`} {activeClass && <span className="no-print">Class {formatClassLabel(activeClass)}.</span>}
+            : <>Each column shows its {config.criteria === 'CLASS' ? 'weight' : 'official weight'}; the grade is their weighted sum, converted to the 1.0–5.0 scale.</>}{' '}
+          {config.criteria === 'CLASS' ? 'Graded with this class’s own criteria.' : 'Graded with the official EVSU criteria.'} {activeClass && <span className="no-print">Class {formatClassLabel(activeClass)}.</span>}
         </p>
       )}
 

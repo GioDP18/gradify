@@ -7,10 +7,12 @@ import { ComputedGrade } from '../models/ComputedGrade.js';
 import { Enrollment } from '../models/Enrollment.js';
 import { runInTransaction } from '../utils/transaction.js';
 import { notifySourceChanged } from './grading/grading.events.js';
+import { getEffectiveConfiguration, getEffectiveConfigurations, scoredComponents } from './grading/grading.criteria.service.js';
 
 const EDITABLE_FIELDS = ['subjectCode', 'subjectTitle', 'section', 'schoolYear', 'semester', 'termEndDate'];
 
-function toPublic(doc) {
+/** `components`: the class's scored grading components (the app's Assessments menu follows them); only on reads. */
+function toPublic(doc, components) {
   return {
     id: doc._id.toString(),
     subjectCode: doc.subjectCode,
@@ -24,6 +26,7 @@ function toPublic(doc) {
     selfEnrollment: { open: Boolean(doc.selfEnrollment?.open), token: doc.selfEnrollment?.token ?? null },
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
+    ...(components ? { components } : {}),
   };
 }
 
@@ -55,11 +58,13 @@ export async function listClasses(instructorId, { status } = {}) {
   const filter = { instructor: instructorId };
   if (status) filter.status = status;
   const docs = await Class.find(filter).sort({ status: 1, schoolYear: -1, semester: 1, subjectCode: 1, section: 1 });
-  return docs.map(toPublic);
+  const configs = await getEffectiveConfigurations(docs.map((d) => d._id));
+  return docs.map((d) => toPublic(d, scoredComponents(configs.get(d._id.toString()))));
 }
 
 export async function getClass(instructorId, classId) {
-  return toPublic(await getOwnedClass(instructorId, classId));
+  const doc = await getOwnedClass(instructorId, classId);
+  return toPublic(doc, scoredComponents(await getEffectiveConfiguration(doc)));
 }
 
 export async function createClass(instructorId, data, req) {

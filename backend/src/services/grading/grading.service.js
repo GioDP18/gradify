@@ -15,8 +15,7 @@ import { recordAudit } from '../audit.service.js';
 import { getOwnedClass } from '../class.service.js';
 import { onSourceChanged } from './grading.events.js';
 import { computePeriod, computeOverall, COMPLETION_STATUS, CALCULATION_VERSION, incDeadline, remarksForGrade } from './grading.calculator.js';
-import { getActiveConfiguration, createVersion, listVersions, toPublicConfiguration } from './grading.config.service.js';
-import { getEffectiveConfiguration, getOwnCriteria, getSystemSettings, saveOwnCriteria, SHARED_STAMP } from './grading.criteria.service.js';
+import { getEffectiveConfiguration, saveClassCriteria, resetClassCriteria, toPublicCriteria, DEFAULT_STAMP } from './grading.criteria.service.js';
 import * as repo from './grading.repository.js';
 import { isMailConfigured } from '../mail.service.js';
 
@@ -56,8 +55,8 @@ function periodFields(result, config) {
 export async function recalculateStudents(classId, studentIds, { reason = 'RECALCULATE', userId } = {}) {
   const cls = await repo.getClass(classId);
   if (!cls || studentIds.length === 0) return { recalculated: 0 };
-  // The shared criteria, or this class's instructor's own weights when those are in use.
-  const config = await getEffectiveConfiguration(cls.instructor);
+  // This class's own criteria (or the default ones when they were never changed).
+  const config = await getEffectiveConfiguration(cls);
   const enrolled = new Map((await repo.findGradedStudents(classId)).map((s) => [s.studentId, s]));
   let pending = [...new Set(studentIds.map(String))].filter((id) => enrolled.has(id));
   const lapsedNow = [];
@@ -181,7 +180,7 @@ async function findStudentsNeedingWork(cls, config) {
           d.calcStatus !== CALC_STATUSES.CURRENT ||
           d.calculatedRevision !== d.sourceRevision ||
           d.configVersion !== config.version ||
-          (d.criteriaStamp ?? SHARED_STAMP) !== config.criteriaStamp ||
+          (d.criteriaStamp ?? DEFAULT_STAMP) !== config.criteriaStamp ||
           (d.period === 'OVERALL' && d.completionStatus === COMPLETION_STATUS.INCOMPLETE && d.incDeadline && d.incDeadline < now),
       );
     })
@@ -196,7 +195,7 @@ export async function ensureCurrent(classId) {
   // was already running when a mistaken enrollment was removed).
   const enrolledIds = (await repo.findGradedStudents(classId)).map((s) => new mongoose.Types.ObjectId(s.studentId));
   await ComputedGrade.deleteMany({ class: cls._id, student: { $nin: enrolledIds } });
-  const config = await getEffectiveConfiguration(cls.instructor);
+  const config = await getEffectiveConfiguration(cls);
   const ids = await findStudentsNeedingWork(cls, config);
   if (ids.length) await recalculateStudents(classId, ids, { reason: 'ENSURE_CURRENT' });
 }
@@ -292,8 +291,8 @@ export function summarize(rows) {
 function publicConfigSummary(config) {
   return {
     version: config.version,
-    // 'OWN' when these are the instructor's own weights, 'SHARED' when they are the shared criteria.
-    criteria: config.criteria ?? 'SHARED',
+    // 'CLASS' when the class has its own criteria, 'DEFAULT' when it uses the default ones.
+    criteria: config.criteria ?? 'DEFAULT',
     periodWeights: config.periodWeights,
     periods: Object.fromEntries(PERIODS.map((p) => [p, { label: config.periods[p].label, components: config.periods[p].components.map(({ key, label, weight }) => ({ key, label, weight })) }])),
     passingGrade: config.gradeConversion.passingGrade,
@@ -324,7 +323,7 @@ async function loadRows(cls, period, { studentId } = {}) {
 export async function getClassGrades(instructorId, classId, periodParam) {
   const period = parsePeriodParam(periodParam);
   const cls = await getOwnedClass(instructorId, classId);
-  const config = await getEffectiveConfiguration(instructorId);
+  const config = await getEffectiveConfiguration(cls);
   const loaded = await loadRows(cls.toObject(), period);
   // Whether each student has been given a link to their own sheet (even one whose time has ended).
   const sharedWith = new Set((await Enrollment.find({ class: cls._id, 'gradeShare.token': { $type: 'string' } }).select('student').lean()).map((e) => e.student.toString()));
@@ -342,7 +341,7 @@ export async function getStudentGrade(instructorId, classId, periodParam, studen
   const period = parsePeriodParam(periodParam);
   if (!mongoose.isValidObjectId(studentId)) throw ApiError.notFound('Student grade not found');
   const cls = await getOwnedClass(instructorId, classId);
-  const config = await getEffectiveConfiguration(instructorId);
+  const config = await getEffectiveConfiguration(cls);
   const [row] = await loadRows(cls.toObject(), period, { studentId });
   if (!row) throw ApiError.notFound('This student has no grade in this class');
   const [student] = await repo.studentsByIds([studentId]);
@@ -360,7 +359,7 @@ export async function getStudentGrade(instructorId, classId, periodParam, studen
  * Returns null when the student has no grade in the class.
  */
 export async function getStudentSheet(cls, studentId) {
-  const config = await getEffectiveConfiguration(cls.instructor);
+  const config = await getEffectiveConfiguration(cls);
   const rows = {};
   for (const p of [...PERIODS, 'OVERALL']) [rows[p]] = await loadRows(cls, p, { studentId: String(studentId) });
   if (!rows.OVERALL) return null;
@@ -416,39 +415,41 @@ export async function requestRecalculation(instructorId, classId, req, { student
   return result;
 }
 
-/* ───────────────────────── Configuration ───────────────────────── */
+/* ───────────────────────── Grading criteria (per class) ───────────────────────── */
 
-/**
- * The shared criteria, plus `ownCriteria`: for an instructor { allowed, inUse, saved } (their own
- * weights, see grading.criteria.service.js); for the administrator { allowed }.
- */
-export async function getConfiguration(user) {
-  const shared = toPublicConfiguration(await getActiveConfiguration());
-  if (!user) return shared;
-  const ownCriteria = user.role === 'INSTRUCTOR' ? await getOwnCriteria(user.id) : { allowed: (await getSystemSettings()).instructorCriteria };
-  return { ...shared, ownCriteria };
+/** A class's criteria, with how many records each component has in each period (shown before removing one). */
+async function criteriaView(cls, config) {
+  const view = toPublicCriteria(config);
+  for (const p of PERIODS) {
+    const records = await repo.countComponentRecords(cls, p, config.periods[p].components);
+    view.periods[p].components = view.periods[p].components.map((c) => ({ ...c, records: records[c.key] ?? 0 }));
+  }
+  return { class: { id: cls._id.toString(), subjectCode: cls.subjectCode, subjectTitle: cls.subjectTitle, section: cls.section, status: cls.status }, ...view };
 }
 
-/** An instructor saves their own weights and/or switches them on or off; their classes then recalculate when read. */
-export async function updateOwnCriteria(instructorId, changes, req) {
-  const ownCriteria = await saveOwnCriteria(instructorId, changes, req);
-  const classes = await Class.countDocuments({ instructor: instructorId });
-  return { ownCriteria, classesToRecalculate: classes };
+export async function getClassCriteria(instructorId, classId) {
+  const cls = await getOwnedClass(instructorId, classId);
+  return criteriaView(cls, await getEffectiveConfiguration(cls));
 }
 
-export async function getConfigurationVersions() {
-  return listVersions();
+function assertEditable(cls) {
+  if (cls.status !== 'ACTIVE') throw ApiError.conflict('This class is archived. Restore it to make changes.');
 }
 
-/**
- * The administrator publishes a new configuration version for everyone (D21). Every stored grade
- * is marked stale in one update; each class recalculates the next time its grades are read, and
- * the scheduled sweep catches the rest. (Recalculating every class inside this one request would
- * not scale on serverless hosting.)
- */
-export async function updateConfiguration(adminId, changes, req) {
-  const { current } = await createVersion(adminId, changes, req);
-  const classes = await ComputedGrade.distinct('class');
-  const stale = await ComputedGrade.updateMany({}, { $inc: { sourceRevision: 1 }, $set: { calcStatus: CALC_STATUSES.STALE } });
-  return { configuration: toPublicConfiguration(current), classesToRecalculate: classes.length, gradeRecordsMarked: stale.modifiedCount };
+/** The instructor saves a class's criteria; every grade of the class is recalculated with them. */
+export async function updateClassCriteria(instructorId, classId, changes, req) {
+  const cls = await getOwnedClass(instructorId, classId);
+  assertEditable(cls);
+  const config = await saveClassCriteria(cls, instructorId, changes, req);
+  await recalculateClass(cls._id, { reason: 'CLASS_CRITERIA_UPDATE', userId: instructorId });
+  return criteriaView(cls, config);
+}
+
+/** Back to the default criteria. */
+export async function restoreDefaultCriteria(instructorId, classId, req) {
+  const cls = await getOwnedClass(instructorId, classId);
+  assertEditable(cls);
+  const config = await resetClassCriteria(cls, instructorId, req);
+  await recalculateClass(cls._id, { reason: 'CLASS_CRITERIA_RESET', userId: instructorId });
+  return criteriaView(cls, config);
 }

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Pencil, RotateCcw, Save } from 'lucide-react';
-import { ASSESSMENT_TYPES } from '../../config/assessmentTypes';
+import { useAssessmentType } from '../../hooks/useAssessmentType';
 import { useScoreSheet, useSaveScores, useUpdateAssessment } from '../../hooks/useAssessments';
 import { useUnsavedChangesPrompt } from '../../hooks/useUnsavedChangesPrompt';
 import { useToast } from '../../components/common/Toast';
@@ -33,7 +33,7 @@ export function parseScoreInput(raw, maxScore) {
 const fold = (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
 export default function AssessmentScoresPage({ typeKey }) {
-  const type = ASSESSMENT_TYPES[typeKey];
+  const type = useAssessmentType(typeKey);
   const { id } = useParams();
   const toast = useToast();
   const { data, isPending, error, refetch } = useScoreSheet(type, id);

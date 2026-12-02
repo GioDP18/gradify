@@ -8,7 +8,8 @@ import { Class } from '../../models/Class.js';
 import { Enrollment } from '../../models/Enrollment.js';
 import { Student } from '../../models/Student.js';
 import { AttendanceRecord } from '../../models/AttendanceRecord.js';
-import { ASSESSMENT_TYPES, ASSESSMENT_STATUSES } from '../../models/assessments.js';
+import { AttendanceSession } from '../../models/AttendanceSession.js';
+import { ASSESSMENT_TYPES, ASSESSMENT_STATUSES, customAssessmentType } from '../../models/assessments.js';
 import { COMPONENT_SOURCES } from './grading.defaults.js';
 
 const { ObjectId } = mongoose.Types;
@@ -111,9 +112,10 @@ export async function loadPeriodInputs(cls, period, studentIds, periodConfig) {
       continue;
     }
 
-    const type = SOURCE_TO_TYPE[component.source];
+    const custom = component.source === COMPONENT_SOURCES.CUSTOM;
+    const type = custom ? customAssessmentType(component.key) : SOURCE_TO_TYPE[component.source];
     if (!type) throw new Error(`Unknown component source ${component.source}`);
-    const items = await type.Assessment.find({ class: cls._id, period, status: ASSESSMENT_STATUSES.PUBLISHED, deletedAt: null })
+    const items = await type.Assessment.find({ class: cls._id, period, status: ASSESSMENT_STATUSES.PUBLISHED, deletedAt: null, ...(custom ? { component: component.key } : {}) })
       .sort({ date: 1, createdAt: 1 })
       .lean();
     const scores = await type.Score.find({ [type.refField]: { $in: items.map((i) => i._id) }, student: { $in: ids } }).lean();
@@ -128,6 +130,20 @@ export async function loadPeriodInputs(cls, period, studentIds, periodConfig) {
     }
   }
   return inputs;
+}
+
+/** How many records (attendance sessions, or items that were not deleted) each component has in one period of a class: { [key]: n }. */
+export async function countComponentRecords(cls, period, components) {
+  const counts = {};
+  for (const component of components) {
+    if (component.source === COMPONENT_SOURCES.ATTENDANCE) counts[component.key] = await AttendanceSession.countDocuments({ class: cls._id, period });
+    else {
+      const custom = component.source === COMPONENT_SOURCES.CUSTOM;
+      const type = custom ? customAssessmentType(component.key) : SOURCE_TO_TYPE[component.source];
+      counts[component.key] = type ? await type.Assessment.countDocuments({ class: cls._id, period, deletedAt: null, ...(custom ? { component: component.key } : {}) }) : 0;
+    }
+  }
+  return counts;
 }
 
 export async function findLapsedStudentIds(classId, studentIds) {

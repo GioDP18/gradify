@@ -39,14 +39,17 @@ export function validateConfiguration(config) {
         add(f, 'A component is incomplete');
         return;
       }
-      if (!c.key || !/^[A-Z_]{2,30}$/.test(c.key)) add(`${f}.key`, 'A component is not valid');
+      if (!c.key || typeof c.key !== 'string' || !/^[A-Z_]{2,30}$/.test(c.key)) add(`${f}.key`, 'A component is not valid');
       if (keys.has(c.key)) add(`${f}.key`, 'A component appears twice');
       keys.add(c.key);
       if (!c.label || typeof c.label !== 'string' || c.label.trim().length === 0 || c.label.length > 60) add(`${f}.label`, 'Each component needs a name of at most 60 characters');
       if (!isWeight(c.weight)) add(`${f}.weight`, 'Weight must be a number from 0 to 100, with at most 2 decimal places');
-      if (!SOURCES.includes(c.source)) add(`${f}.source`, 'A component is not linked to attendance, quizzes, activities, or exams');
-      if (sources.has(c.source)) add(`${f}.source`, 'Two components use the same records');
-      sources.add(c.source);
+      if (!SOURCES.includes(c.source)) add(`${f}.source`, 'A component is not linked to any records');
+      // Added components each have their own records; the built-in ones may appear once.
+      if (c.source !== COMPONENT_SOURCES.CUSTOM) {
+        if (sources.has(c.source)) add(`${f}.source`, 'Two components use the same records');
+        sources.add(c.source);
+      }
     });
     if (components.every((c) => c && isWeight(c.weight)) && components.reduce((s, c) => s + toCents(c.weight), 0) !== 10000) {
       add(`periods.${p}.components`, `${PERIOD_NAMES[p]} component weights must add up to 100%`);
