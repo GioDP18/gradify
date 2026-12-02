@@ -37,7 +37,7 @@ describe('administrator', () => {
   });
 
   it('lists instructors and creates an account, then shows the sign-in details once', async () => {
-    vi.mocked(adminApi.createInstructor).mockResolvedValue({ ...maria, id: 'u8', name: 'Jose Rizal', email: 'jose@evsu.edu.ph', username: null, activeClasses: 0 });
+    vi.mocked(adminApi.createInstructor).mockResolvedValue({ ...maria, id: 'u8', name: 'Jose Rizal', email: 'jose@evsu.edu.ph', username: null, activeClasses: 0, welcomeEmail: 'SENT' });
     renderApp('/settings/users');
     const row = (await screen.findByText('Maria Santos')).closest('tr');
     expect(within(row).getByText('msantos')).toBeInTheDocument();
@@ -55,6 +55,20 @@ describe('administrator', () => {
     await waitFor(() => expect(adminApi.createInstructor).toHaveBeenCalledWith({ name: 'Jose Rizal', email: 'jose@evsu.edu.ph', username: undefined, password: generated }));
     const done = await screen.findByRole('dialog', { name: 'Instructor account created' });
     expect(within(done).getByText(generated)).toBeInTheDocument();
+    expect(within(done).getByRole('button', { name: /Copy sign-in details/ })).toBeInTheDocument();
+    expect(within(done).getByRole('status')).toHaveTextContent('A welcome email with the sign-in link, these details, and first steps was sent to jose@evsu.edu.ph.');
+  });
+
+  it('says so when the welcome email could not be sent, and still shows the details to hand over', async () => {
+    vi.mocked(adminApi.createInstructor).mockResolvedValue({ ...maria, id: 'u8', name: 'Jose Rizal', email: 'jose@evsu.edu.ph', username: null, activeClasses: 0, welcomeEmail: 'FAILED' });
+    renderApp('/settings/users');
+    await userEvent.click((await screen.findAllByRole('button', { name: /Add instructor/ }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Add instructor' });
+    await userEvent.type(within(dialog).getByLabelText(/Full name/), 'Jose Rizal');
+    await userEvent.type(within(dialog).getByLabelText(/Email/), 'jose@evsu.edu.ph');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create account' }));
+    const done = await screen.findByRole('dialog', { name: 'Instructor account created' });
+    expect(within(done).getByRole('alert')).toHaveTextContent('the welcome email could not be sent. Copy the details below and send them to Jose Rizal yourself.');
     expect(within(done).getByRole('button', { name: /Copy sign-in details/ })).toBeInTheDocument();
   });
 

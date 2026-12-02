@@ -15,7 +15,7 @@ import './admin.css';
 const accountsKey = ['admin', 'accounts'];
 
 /** Sign-in details to hand to the instructor, shown once after creating an account or setting a password. */
-function SignInDetails({ account, password }) {
+function SignInDetails({ account, password, welcomeEmail }) {
   const toast = useToast();
   const text = `Gradify sign-in\nEmail: ${account.email}${account.username ? `\nUsername: ${account.username}` : ''}\nTemporary password: ${password}\nPlease change it on My profile after signing in.`;
   const copy = async () => {
@@ -28,7 +28,16 @@ function SignInDetails({ account, password }) {
   };
   return (
     <div className="evsu-signin-details">
-      <p className="small mb-2">Give these details to <strong>{account.name}</strong>. The password is not shown again.</p>
+      {welcomeEmail === 'SENT' && (
+        <div className="alert alert-success small" role="status">A welcome email with the sign-in link, these details, and first steps was sent to <strong>{account.email}</strong>.</div>
+      )}
+      {welcomeEmail === 'FAILED' && (
+        <div className="alert alert-warning small" role="alert">The account was created, but the welcome email could not be sent. Copy the details below and send them to {account.name} yourself.</div>
+      )}
+      {welcomeEmail === 'NOT_SET_UP' && (
+        <div className="alert alert-warning small" role="alert">The account was created. Sending email is not set up yet, so no welcome email was sent. Copy the details below and send them to {account.name} yourself.</div>
+      )}
+      <p className="small mb-2">{welcomeEmail === 'SENT' ? <>You can also give these details to <strong>{account.name}</strong> yourself.</> : <>Give these details to <strong>{account.name}</strong>.</>} The password is not shown again.</p>
       <dl className="evsu-signin-details__list mb-3">
         <div><dt>Email</dt><dd>{account.email}</dd></div>
         {account.username && <div><dt>Username</dt><dd>{account.username}</dd></div>}
@@ -90,13 +99,14 @@ function AddInstructorDialog({ open, onClose }) {
         </>
       )}>
       {created ? (
-        <SignInDetails account={created.account} password={created.password} />
+        <SignInDetails account={created.account} password={created.password} welcomeEmail={created.account.welcomeEmail} />
       ) : (
         <form id="add-instructor" onSubmit={handleSubmit(onSubmit)} noValidate>
           {formError && <div className="alert alert-danger small" role="alert">{formError}</div>}
           <TextField label="Full name" required autoComplete="off" error={errors.name?.message}
             {...register('name', { validate: (v) => v.trim().length > 0 || 'Enter the instructor’s name.' })} />
           <TextField label="Email" type="email" required autoComplete="off" error={errors.email?.message}
+            hint="A welcome email with the sign-in link and the sign-in details is sent to this address."
             {...register('email', { validate: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) || 'Enter a valid email address.' })} />
           <TextField label="Username" autoComplete="off" autoCapitalize="none" spellCheck="false" error={errors.username?.message}
             hint="Optional. They can sign in with their email or this username."

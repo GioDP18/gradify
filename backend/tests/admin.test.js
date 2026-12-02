@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { AuditLog } from '../src/models/AuditLog.js';
 import { RefreshToken } from '../src/models/RefreshToken.js';
+import { setMailTransportForTests } from '../src/services/mail.service.js';
 import { useTestDatabase } from './helpers/db.js';
 import { adminSession, instructorSession, loginAs, DEFAULT_PASSWORD, validClass } from './helpers/factories.js';
 
@@ -24,6 +25,54 @@ describe('administrator: instructor accounts', () => {
     expect(signIn.status).toBe(200);
     expect(signIn.body.data.user.role).toBe('INSTRUCTOR');
     expect(await AuditLog.countDocuments({ action: 'USER_CREATE', user: admin.user._id })).toBe(1);
+  });
+
+  it('emails the new instructor a welcome with the sign-in link, their details, and first steps', async () => {
+    const sent = [];
+    setMailTransportForTests({ sendMail: async (message) => { sent.push(message); } });
+    try {
+      const admin = await adminSession(app);
+      const res = await admin.post('/api/admin/users', newInstructor({ name: 'Maria <b>Santos</b>', username: 'msantos' }));
+      expect(res.status).toBe(201);
+      expect(res.body.data.welcomeEmail).toBe('SENT');
+      expect(JSON.stringify(res.body)).not.toContain(NEW_PASSWORD); // the password goes to the mailbox only
+
+      expect(sent).toHaveLength(1);
+      const [mail] = sent;
+      expect(mail.to).toBe('maria.santos@evsu.edu.ph');
+      expect(mail.subject).toBe('Welcome to Gradify: your instructor account');
+      for (const body of [mail.text, mail.html]) {
+        expect(body).toContain('Welcome to Gradify');
+        expect(body).toContain('http://localhost:5173/login');
+        expect(body).toContain('maria.santos@evsu.edu.ph');
+        expect(body).toContain('msantos');
+        expect(body).toContain(NEW_PASSWORD);
+        expect(body).toContain('Getting started');
+        expect(body).toMatch(/Change the password as soon as you sign in/);
+      }
+      expect(mail.text).toContain('Hello Maria <b>Santos</b>,');
+      expect(mail.html).toContain('Hello Maria &lt;b&gt;Santos&lt;/b&gt;,'); // a name is never placed in the email as markup
+
+      const audit = await AuditLog.findOne({ action: 'USER_CREATE' }).lean();
+      expect(audit.metadata.welcomeEmail).toBe('SENT');
+      expect(JSON.stringify(audit)).not.toContain(NEW_PASSWORD);
+    } finally { setMailTransportForTests(null); }
+  });
+
+  it('still creates the account when the welcome email cannot be sent or email is not set up', async () => {
+    const admin = await adminSession(app);
+    const none = await admin.post('/api/admin/users', newInstructor());
+    expect(none.status).toBe(201);
+    expect(none.body.data.welcomeEmail).toBe('NOT_SET_UP');
+
+    setMailTransportForTests({ sendMail: async () => { throw new Error('ECONNREFUSED 10.0.0.1:587'); } });
+    try {
+      const failed = await admin.post('/api/admin/users', newInstructor({ email: 'jose@evsu.edu.ph' }));
+      expect(failed.status).toBe(201);
+      expect(failed.body.data.welcomeEmail).toBe('FAILED');
+      expect(JSON.stringify(failed.body)).not.toMatch(/ECONNREFUSED/);
+      expect((await login('jose@evsu.edu.ph', NEW_PASSWORD)).status).toBe(200);
+    } finally { setMailTransportForTests(null); }
   });
 
   it('lists instructors and admins with their active class count (never students)', async () => {
