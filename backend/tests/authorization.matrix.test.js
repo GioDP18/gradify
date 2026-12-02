@@ -49,7 +49,7 @@ const ROUTES = [
   // Grading criteria belong to each class's instructor; the administrator has no part in them.
   r('instructor', 'get', '/api/grading/configuration'), r('instructor', 'put', '/api/grading/configuration'), r('instructor', 'delete', '/api/grading/configuration'),
 
-  r('instructor', 'get', '/api/classes'), r('instructor', 'post', '/api/classes'),
+  r('instructor', 'get', '/api/classes'), r('instructor', 'post', '/api/classes'), r('instructor', 'post', '/api/classes/import'),
   r('instructor', 'get', '/api/classes/:id'), r('instructor', 'put', '/api/classes/:id'), r('instructor', 'delete', '/api/classes/:id'),
   r('instructor', 'post', '/api/classes/:id/restore'),
   r('instructor', 'put', '/api/classes/:id/self-enrollment'), r('instructor', 'post', '/api/classes/:id/self-enrollment/link'),
