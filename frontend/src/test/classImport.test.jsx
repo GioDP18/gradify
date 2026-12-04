@@ -41,6 +41,8 @@ describe('reading a class list', () => {
   it('finds the class, the term in the file name, and every student', () => {
     const found = parseClassList(LINES, FILE_NAME);
     expect(found).toMatchObject({ subjectCode: 'IT233', subjectTitle: 'Object Oriented Programming', section: '2A', schoolYear: '2026-2027', semester: 'FIRST', course: 'CC BSIT' });
+    // The schedule lines; the list leaves the lecture room and building empty.
+    expect(found).toMatchObject({ lecTime: '2:00-4:00', lecDay: 'SAT', lecRoom: '', lecBuilding: '', labTime: '2:00-5:00', labDay: 'WED', labRoom: 'CLab 1', labBuilding: 'CC IT' });
     expect(found.students).toEqual([
       { studentNumber: '2025-10001', lastName: 'Reyes', firstName: 'Miguel', middleName: 'O', course: 'CC BSIT', yearLevel: 2, unconfirmed: false },
       { studentNumber: '2025-10002', lastName: 'Dela Peña', firstName: 'Maria Clara', middleName: 'L', course: 'CC BSIT', yearLevel: 2, unconfirmed: false },
@@ -108,6 +110,7 @@ describe('Classes page: import a class list', () => {
     expect(await within(dialog).findByText('4 new')).toBeInTheDocument();
     expect(within(dialog).getByText('1 already in your roster, to enroll')).toBeInTheDocument();
     const checked = vi.mocked(classesApi.importClass).mock.calls[0][0];
+    expect(checked).toMatchObject({ lecTime: '2:00-4:00', lecDay: 'SAT', lecRoom: null, lecBuilding: null, labTime: '2:00-5:00', labDay: 'WED', labRoom: 'CLab 1', labBuilding: 'CC IT' });
     expect(checked).toMatchObject({ dryRun: true, subjectCode: 'IT233', subjectTitle: 'Object Oriented Programming', section: '2A', schoolYear: '2026-2027', semester: 'FIRST', termEndDate: '2026-12-18' });
     expect(checked.students).toHaveLength(5);
     expect(checked.students[1]).toEqual({ studentNumber: '2025-10002', lastName: 'Dela Peña', firstName: 'Maria Clara', middleName: 'L', course: 'BSIT', yearLevel: 2 });

@@ -18,7 +18,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { runInTransaction } from '../utils/transaction.js';
 import { validateStudentInput } from '../validators/student.rules.js';
 import { recordAudit } from './audit.service.js';
-import { getClass } from './class.service.js';
+import { getClass, scheduleValues } from './class.service.js';
 import { enrollStudentIds } from './enrollment.service.js';
 
 export const MAX_CLASS_LIST_STUDENTS = 300;
@@ -27,7 +27,7 @@ const STUDENT_INPUT = ['studentNumber', 'firstName', 'middleName', 'lastName', '
 const DUPLICATE_CLASS = 'You already have this subject and section for the same school year and semester.';
 
 export async function importClass(instructorId, data, { dryRun = false, skipInvalid = false } = {}, req) {
-  const classData = Object.fromEntries(CLASS_FIELDS.map((f) => [f, data[f]]));
+  const classData = { ...Object.fromEntries(CLASS_FIELDS.map((f) => [f, data[f]])), ...scheduleValues(data) };
   const section = String(classData.section).trim().toUpperCase();
   const classExists = Boolean(await Class.exists({
     instructor: instructorId, subjectCode: String(classData.subjectCode).trim().toUpperCase(), section, schoolYear: classData.schoolYear, semester: classData.semester,

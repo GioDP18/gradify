@@ -1,5 +1,5 @@
 import { body, query } from 'express-validator';
-import { SEMESTERS, CLASS_STATUSES } from '../models/Class.js';
+import { SEMESTERS, CLASS_STATUSES, SCHEDULE_FIELDS, SCHEDULE_MAX_LENGTH } from '../models/Class.js';
 
 function schoolYearIsConsecutive(value) {
   const m = /^(\d{4})-(\d{4})$/.exec(value);
@@ -32,6 +32,13 @@ function classFields({ optional }) {
     req(body('termEndDate'))
       .isISO8601({ strict: true }).withMessage('Enter a valid term end date.').bail()
       .toDate(),
+    // The schedule is never required: left out, empty or null all mean "not given".
+    ...SCHEDULE_FIELDS.map((field) =>
+      body(field)
+        .optional({ values: 'null' })
+        .isString().withMessage('Enter this as text.').bail()
+        .trim()
+        .isLength({ max: SCHEDULE_MAX_LENGTH }).withMessage(`Must be at most ${SCHEDULE_MAX_LENGTH} characters`)),
   ];
 }
 

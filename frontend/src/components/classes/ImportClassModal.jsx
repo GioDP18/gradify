@@ -5,9 +5,10 @@ import Spinner from '../common/Spinner';
 import { SEMESTER_LABELS } from '../../context/ClassContext';
 import { MAX_PDF_BYTES, readPdfLines } from '../../services/pdfText';
 import { parseClassList } from '../../utils/classListPdf';
+import { SCHEDULE_GROUPS, SCHEDULE_MAX_LENGTH, emptySchedule, scheduleFormValues, schedulePayload } from '../../utils/classSchedule';
 
 const SEMESTER_OPTIONS = Object.entries(SEMESTER_LABELS);
-const EMPTY = { subjectCode: '', subjectTitle: '', section: '', schoolYear: '', semester: '', termEndDate: '', course: '' };
+const EMPTY = { subjectCode: '', subjectTitle: '', section: '', schoolYear: '', semester: '', termEndDate: '', course: '', ...emptySchedule() };
 const MAX_STUDENTS = 300;
 
 /** What is still wrong with the class details, in the order the boxes appear (empty = ready to check). */
@@ -76,7 +77,7 @@ export default function ImportClassModal({ open, onClose, onImport, onDone }) {
         setError({ message: `This list has ${found.students.length} students. One class list can have at most ${MAX_STUDENTS}.` });
         return;
       }
-      setForm({ ...EMPTY, subjectCode: found.subjectCode, subjectTitle: found.subjectTitle, section: found.section, schoolYear: found.schoolYear, semester: found.semester, course: found.course });
+      setForm({ ...EMPTY, subjectCode: found.subjectCode, subjectTitle: found.subjectTitle, section: found.section, schoolYear: found.schoolYear, semester: found.semester, course: found.course, ...scheduleFormValues(found) });
       setStudents(found.students);
       setUnread(found.unread);
     } catch {
@@ -95,7 +96,7 @@ export default function ImportClassModal({ open, onClose, onImport, onDone }) {
   const problems = problemsOf(form);
   const ready = Object.keys(problems).length === 0;
   const payload = (extra) => ({
-    subjectCode: form.subjectCode.trim(), subjectTitle: form.subjectTitle.trim(), section: form.section.trim(), schoolYear: form.schoolYear.trim(), semester: form.semester, termEndDate: form.termEndDate,
+    subjectCode: form.subjectCode.trim(), subjectTitle: form.subjectTitle.trim(), section: form.section.trim(), schoolYear: form.schoolYear.trim(), semester: form.semester, termEndDate: form.termEndDate, ...schedulePayload(form),
     students: students.map((s) => ({ studentNumber: s.studentNumber, lastName: s.lastName, firstName: s.firstName, middleName: s.middleName || undefined, course: form.course.trim(), yearLevel: s.yearLevel })),
     ...extra,
   });
@@ -212,6 +213,21 @@ export default function ImportClassModal({ open, onClose, onImport, onDone }) {
               <div className="col-sm-4">{field('termEndDate', 'Term end date', { type: 'date' })}</div>
             </div>
             <p className="form-text mt-n2 mb-3">The term end date is used for INC deadlines: an INC not completed within one year after it becomes 5.0.</p>
+            <fieldset className="mb-2">
+              <legend className="h6 mb-1">Schedule <span className="fw-normal text-muted-evsu small">(optional)</span></legend>
+              <p className="small text-muted-evsu mb-2">Read from the file. Leave empty what the list leaves empty.</p>
+              {SCHEDULE_GROUPS.map((group) => (
+                <div className="row gx-3" key={group.title}>
+                  {group.fields.map((f) => (
+                    <div className="col-6 col-sm-3 mb-3" key={f.name}>
+                      <label htmlFor={`import-class-${f.name}`} className="form-label">{f.label}</label>
+                      <input id={`import-class-${f.name}`} className="form-control" value={form[f.name]} disabled={Boolean(busy)} maxLength={SCHEDULE_MAX_LENGTH}
+                        placeholder={f.placeholder} onChange={(e) => setField(f.name, e.target.value)} />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </fieldset>
             {field('course', 'Course of the students', { maxLength: 60, hint: 'Saved as each student’s course, as printed under MAJOR in the list. Change it here if you write it differently (for example BSIT).' })}
           </section>
 

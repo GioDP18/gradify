@@ -15,6 +15,8 @@
  * instructor to check before anything is created.
  */
 
+import { SCHEDULE_FIELDS } from './classSchedule.js';
+
 const STUDENT_NUMBER = /^(?=.*\d)[A-Z0-9]{2,}(-[A-Z0-9]+)+$/i;
 const SEMESTERS = { 1: 'FIRST', 2: 'SECOND', 3: 'SUMMER', S: 'SUMMER' };
 
@@ -71,7 +73,8 @@ export function termFromFileName(fileName) {
 /**
  * @param {string[][]} rows the PDF's text, one array of cells per printed line, top to bottom
  * @param {string} fileName the uploaded file's name
- * @returns {{ subjectCode, subjectTitle, section, schoolYear, semester, course, students: object[], unread: string[] }}
+ * @returns {{ subjectCode, subjectTitle, section, schoolYear, semester, course, lecTime, lecDay, lecRoom, lecBuilding, labTime, labDay, labRoom, labBuilding, students: object[], unread: string[] }}
+ *   the schedule values are '' where the list leaves them empty
  *   students: { studentNumber, lastName, firstName, middleName, course, yearLevel, unconfirmed }
  *   unread: lines that look like a student but could not be read (shown to the instructor)
  */
@@ -85,6 +88,8 @@ export function parseClassList(rows, fileName = '') {
   const subjectTitle = dash === -1 ? '' : subject.slice(dash).replace(/^\s[-–—]\s/, '').trim();
   const subjectCode = codePart.split(/\s+/).pop() ?? '';
   const section = valueAfter(lines, 'Section:');
+  // "Lec. Time: 2:00-4:00", "Lab. Room: CLab 1" and so on; an empty one stays ''.
+  const schedule = Object.fromEntries(SCHEDULE_FIELDS.map((field) => [field.name, valueAfter(lines, field.printed)]));
 
   const students = [];
   const unread = [];
@@ -107,5 +112,5 @@ export function parseClassList(rows, fileName = '') {
   for (const s of students) if (s.course) tally.set(s.course, (tally.get(s.course) ?? 0) + 1);
   const course = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
 
-  return { subjectCode: subjectCode.toUpperCase(), subjectTitle, section: section.toUpperCase(), ...termFromFileName(fileName), course, students, unread };
+  return { subjectCode: subjectCode.toUpperCase(), subjectTitle, section: section.toUpperCase(), ...termFromFileName(fileName), course, ...schedule, students, unread };
 }

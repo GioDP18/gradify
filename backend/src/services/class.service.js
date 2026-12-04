@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
-import { Class, CLASS_STATUSES } from '../models/Class.js';
+import { Class, CLASS_STATUSES, SCHEDULE_FIELDS } from '../models/Class.js';
 import { ApiError } from '../utils/ApiError.js';
 import { recordAudit } from './audit.service.js';
 import { ComputedGrade } from '../models/ComputedGrade.js';
@@ -9,7 +9,18 @@ import { runInTransaction } from '../utils/transaction.js';
 import { notifySourceChanged } from './grading/grading.events.js';
 import { getEffectiveConfiguration, getEffectiveConfigurations, scoredComponents } from './grading/grading.criteria.service.js';
 
-const EDITABLE_FIELDS = ['subjectCode', 'subjectTitle', 'section', 'schoolYear', 'semester', 'termEndDate'];
+const EDITABLE_FIELDS = ['subjectCode', 'subjectTitle', 'section', 'schoolYear', 'semester', 'termEndDate', ...SCHEDULE_FIELDS];
+
+/** The schedule fields of a request: an empty one is stored as null ("not given"). */
+export function scheduleValues(data) {
+  const values = {};
+  for (const field of SCHEDULE_FIELDS) {
+    if (data[field] === undefined) continue;
+    const text = typeof data[field] === 'string' ? data[field].trim() : '';
+    values[field] = text || null;
+  }
+  return values;
+}
 
 /** `components`: the class's scored grading components (the app's Assessments menu follows them); only on reads. */
 function toPublic(doc, components) {
@@ -21,6 +32,7 @@ function toPublic(doc, components) {
     schoolYear: doc.schoolYear,
     semester: doc.semester,
     termEndDate: doc.termEndDate,
+    ...Object.fromEntries(SCHEDULE_FIELDS.map((field) => [field, doc[field] ?? null])),
     status: doc.status,
     archivedAt: doc.archivedAt ?? null,
     selfEnrollment: { open: Boolean(doc.selfEnrollment?.open), token: doc.selfEnrollment?.token ?? null },
@@ -69,7 +81,7 @@ export async function getClass(instructorId, classId) {
 
 export async function createClass(instructorId, data, req) {
   try {
-    const doc = await Class.create({ ...data, instructor: instructorId });
+    const doc = await Class.create({ ...data, ...scheduleValues(data), instructor: instructorId });
     await recordAudit({ userId: instructorId, action: 'CLASS_CREATE', collection: 'classes', recordId: doc._id, classId: doc._id, newValue: snapshot(doc), req });
     return toPublic(doc);
   } catch (error) {
@@ -81,8 +93,9 @@ export async function updateClass(instructorId, classId, data, req) {
   const doc = await getOwnedClass(instructorId, classId);
   if (doc.status === CLASS_STATUSES.ARCHIVED) throw ApiError.conflict('Restore this class before editing it');
   const before = snapshot(doc);
+  const changes = { ...data, ...scheduleValues(data) };
   for (const field of EDITABLE_FIELDS) {
-    if (data[field] !== undefined) doc[field] = data[field];
+    if (changes[field] !== undefined) doc[field] = changes[field];
   }
   const termChanged = doc.isModified('schoolYear') || doc.isModified('semester');
   const deadlineChanged = doc.isModified('termEndDate');

@@ -29,8 +29,10 @@ beforeEach(async () => {
 
 describe('importing a class list', () => {
   it('creates the class, its students (no email needed) and the enrollments in one step', async () => {
-    const res = await me.post('/api/classes/import', request());
+    const res = await me.post('/api/classes/import', request({ lecTime: '2:00-4:00', lecDay: 'SAT', lecRoom: '', labRoom: 'CLab 1', labBuilding: 'CC IT' }));
     expect(res.status).toBe(201);
+    // The schedule printed on the list is saved with the class; what the list leaves empty stays empty.
+    expect(res.body.data.class).toMatchObject({ lecTime: '2:00-4:00', lecDay: 'SAT', lecRoom: null, lecBuilding: null, labTime: null, labRoom: 'CLab 1', labBuilding: 'CC IT' });
     expect(res.body.data).toMatchObject({ created: 3, enrolledExisting: 0, skipped: 0, class: { subjectCode: 'IT233', section: '2A', schoolYear: '2026-2027', semester: 'FIRST', status: 'ACTIVE' } });
     expect(res.body.data.class.components).toHaveLength(3); // the class is ready to use like any other
 

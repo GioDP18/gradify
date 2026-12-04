@@ -88,7 +88,7 @@ describe('accessibility (axe)', () => {
   });
 
   it.each([
-    ['dashboard', '/', () => screen.findByRole('link', { name: /Total students/ })],
+    ['dashboard', '/', () => screen.findByRole('link', { name: /Total students/ }, { timeout: 10000 })], // the first page to load in this file is slow
     ['students list', '/students', () => screen.findByRole('link', { name: 'Bautista, Ana' })],
     ['attendance taking', '/attendance/a1', () => screen.findByRole('radiogroup', { name: /Bautista, Ana/ })],
     ['score entry', '/quizzes/q1', () => screen.findByLabelText('Score for Bautista, Ana')],

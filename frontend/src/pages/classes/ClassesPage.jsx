@@ -15,6 +15,7 @@ import ActionButton from '../../components/common/ActionButton';
 import StatusBadge from '../../components/common/StatusBadge';
 import { EmptyState, ErrorState, SkeletonCards } from '../../components/common/States';
 import Segmented from '../../components/common/Segmented';
+import { scheduleLines } from '../../utils/classSchedule';
 
 const FILTERS = [
   { value: 'ACTIVE', label: 'Active' },
@@ -135,6 +136,16 @@ export default function ClassesPage() {
                   <span className="fw-semibold">{cls.section}</span>
                   <span className="text-muted-evsu d-block">{formatTerm(cls)}</span>
                 </p>
+                {scheduleLines(cls).length > 0 && (
+                  <dl className="small mb-3">
+                    {scheduleLines(cls).map((line) => (
+                      <div key={line.title} className="d-flex gap-2">
+                        <dt className="fw-semibold text-muted-evsu" style={{ minWidth: '5.5rem' }}>{line.title}</dt>
+                        <dd className="mb-0">{line.text}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 <p className="small text-muted-evsu mb-3">
                   Term ends {formatDate(cls.termEndDate)}
                   {cls.selfEnrollment?.open && cls.status === 'ACTIVE' && <span className="evsu-status evsu-status--ok ms-2">QR enrollment open</span>}
