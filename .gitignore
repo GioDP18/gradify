@@ -27,3 +27,6 @@ Thumbs.db
 
 # MD files
 *.md
+
+# Built from frontend/extension before dev and build
+frontend/public/gradify-portal-helper.zip

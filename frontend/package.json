@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "pack:helper": "node scripts/pack-extension.mjs",
+    "predev": "node scripts/pack-extension.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/pack-extension.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
