@@ -10,12 +10,12 @@ const termShort = (cls) => `${cls.schoolYear} ${cls.semester === 'SUMMER' ? 'Sum
  *  - Working class on (Settings): a read-only "Working in …" line on pages marked `classScoped`;
  *    the class is changed on the Classes page or with the dashboard filter.
  *  - Working class off: a Class selector on pages marked `classScoped` or `classPicker`; each
- *    page remembers its own choice.
+ *    page remembers its own choice. An assessment page lists only the classes that use its component.
  */
 export default function WorkingClassBar() {
   const id = useId();
   const matches = useMatches();
-  const { activeClass, activeClasses, selectClass, workingClass } = useClassContext();
+  const { activeClass, activeClasses, pageClasses, selectClass, workingClass } = useClassContext();
   const handles = matches.map((m) => m.handle ?? {});
   const scoped = handles.some((h) => h.classScoped);
   const picker = scoped || handles.some((h) => h.classPicker);
@@ -27,7 +27,7 @@ export default function WorkingClassBar() {
       <div className="evsu-working-class">
         <label htmlFor={id} className="evsu-working-class__label mb-0">Class</label>
         <select id={id} className="form-select form-select-sm evsu-working-class__select" value={activeClass.id} onChange={(e) => selectClass(e.target.value)}>
-          {activeClasses.map((cls) => (
+          {pageClasses.map((cls) => (
             <option key={cls.id} value={cls.id}>{formatClassLabel(cls)} ({termShort(cls)})</option>
           ))}
         </select>

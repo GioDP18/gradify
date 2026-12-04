@@ -191,7 +191,7 @@ export const routes = [
                       },
                       ...Object.values(ASSESSMENT_TYPES).map((type) => ({
                         path: type.path.slice(1),
-                        handle: { crumb: type.title, classPage: type.key },
+                        handle: { crumb: type.title, classPage: type.key, component: type.componentKey },
                         children: [
                           { index: true, element: <AssessmentListPage key={type.key} typeKey={type.key} />, handle: { title: type.title, classScoped: true } },
                           { path: ':id', element: <AssessmentScoresPage key={type.key} typeKey={type.key} />, handle: { title: `${type.Singular} scores`, crumb: 'Scores' } },

@@ -66,6 +66,36 @@ export function componentLabel(classes, componentKey) {
   return null;
 }
 
+/** Whether a class's grading criteria have this component (a class listed without its components counts as having the built-in ones). */
+export function classHasComponent(cls, componentKey) {
+  if (!cls?.components) return Object.values(ASSESSMENT_TYPES).some((t) => t.componentKey === componentKey);
+  return cls.components.some((c) => c.key === componentKey);
+}
+
+/**
+ * The assessment pages of several classes together (the Assessments menu when each page picks its
+ * own class): the built-in pages any of them uses, then every component an instructor added.
+ * Two added components with the same name are told apart by their class.
+ */
+export function assessmentTypesAcross(classes) {
+  const builtIn = Object.values(ASSESSMENT_TYPES);
+  if (classes.length === 0) return builtIn;
+  const types = builtIn.filter((t) => classes.some((cls) => classHasComponent(cls, t.componentKey)));
+  const added = [];
+  for (const cls of classes) {
+    for (const c of cls.components ?? []) {
+      if (builtIn.some((t) => t.componentKey === c.key) || added.some((a) => a.key === c.key)) continue;
+      added.push({ key: c.key, label: c.label, cls });
+    }
+  }
+  const shared = (label) => added.filter((a) => a.label === label).length > 1;
+  for (const a of added) {
+    const type = customAssessmentType(a.key, a.label);
+    types.push(shared(a.label) ? { ...type, title: `${type.title} (${a.cls.subjectCode} · ${a.cls.section})` } : type);
+  }
+  return types;
+}
+
 /** The assessment pages of a class, in the order of its grading components (the sidebar's Assessments menu). */
 export function assessmentTypesFor(cls) {
   const builtIn = Object.values(ASSESSMENT_TYPES);

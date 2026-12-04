@@ -16,7 +16,7 @@ Sign out: click your name at the top right, then Log out.
 
 CLASSES
 A class is one subject and section in one term (example: IT 333 · BSIT-3A, 1st Semester, SY 2026-2027). Create: Classes > New class; enter subject code, subject title, section, school year, semester (1st Semester, 2nd Semester, Summer) and term end date. The term end date sets the INC deadline. Import a class list: Classes > Import class list; choose the Class List PDF from the registrar; Gradify reads the subject, section and the students (ID number, name, major, level) and shows them to check; school year and semester are read from the file name when it has them (for example AY-2026-2027-SEM-1), otherwise fill them in; enter the term end date; click Check, then Create class. The class is created with all its students enrolled. A student whose number is already in the roster is enrolled as they are (not duplicated). The list has no email addresses, so those students have no email until one is added on the Students page. Classes are archived, never deleted (Archive / Restore, Archived tab). "That already exists": same subject code, section, school year and semester as another of your classes.
-Working class (Settings): on = one class chosen in the top bar is used on every page; off = each page remembers its own class.
+Working class (Settings): on = one class chosen in the top bar is used on every page; off = each page remembers its own class. The Assessments menu follows it: on = only the working class's grading components; off = the components of all classes, and each Assessments page lists only the classes that use that component.
 
 STUDENTS
 Three ways to add, all on the Students page: one at a time (form); import a CSV file; QR enrollment.
@@ -52,6 +52,7 @@ Grading criteria (Settings > Grading criteria, instructors only): choose a class
 
 GRADING PAGE AND REPORTS
 Grading > choose the class > tabs Midterm, Finals, Final Grade: summary, distribution chart, and the sheet. Click a student's name for the grade report (raw score, maximum, percentage, weight, weighted, computed and rounded percentage, grade, remarks). Search by student number or name; filter beside it. Export with CSV or Excel; Print prints or saves a PDF.
+Fill in the portal (button on the Grading page): types the grades into the university portal's grade boxes for you, matching students by student number. It needs the Gradify Portal Helper browser add-on (Chrome or Edge on a computer); the button shows how to install it once. Choose Grade, Percentage or Rounded percentage, send the grades to the helper, then on the portal page click the helper's icon and Fill grades on this page. It fills the page, then opens the other pages of the list one after another and fills them too. It never saves or submits: you check the grades and submit them yourself.
 
 SHARING A GRADING SHEET WITH A STUDENT
 One student: Grading > student's name > Share with student; choose what they see (All, Midterm, Finals, Final Grade) and for how long (24 hours, 3 days, 7 days, 30 days, No time limit); then Copy link or Send to student's email.

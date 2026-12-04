@@ -21,7 +21,8 @@ export function BrandLockup() {
 
 export default function Sidebar({ id, open, onClose }) {
   const { user } = useAuth();
-  const { activeClass } = useClassContext();
+  // Working class on: the menu follows that class. Off: it covers every class, and each page offers the classes that fit it.
+  const { activeClass, activeClasses, workingClass } = useClassContext();
   return (
     <aside id={id} className={`evsu-sidebar ${open ? 'is-open' : ''}`} aria-label="Main navigation">
       <div className="evsu-sidebar__head">
@@ -34,7 +35,7 @@ export default function Sidebar({ id, open, onClose }) {
       </div>
 
       <nav className="evsu-sidebar__nav" aria-label="Sections">
-        {navGroupsFor(user?.role, activeClass).map((group) => (
+        {navGroupsFor(user?.role, workingClass ? activeClass : activeClasses).map((group) => (
           <div key={group.label ?? 'top'}>
             {group.label && <div className="evsu-sidebar__group" aria-hidden="true">{group.label}</div>}
             <ul className="list-unstyled mb-0">

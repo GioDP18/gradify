@@ -22,7 +22,7 @@ export default function AssessmentListPage({ typeKey }) {
   const type = useAssessmentType(typeKey);
   const toast = useToast();
   const navigate = useNavigate();
-  const { activeClass, isLoading: classesLoading } = useClassContext();
+  const { activeClass, activeClasses, isLoading: classesLoading } = useClassContext();
   const [params, setParams] = useSearchParams();
   const period = params.get('period') === 'FINALS' ? 'FINALS' : 'MIDTERM';
   const status = params.get('status') ?? '';
@@ -46,6 +46,16 @@ export default function AssessmentListPage({ typeKey }) {
     Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
     setParams(next, { replace: true });
   };
+
+  // With each page picking its own class, this page offers only the classes that use its component.
+  if (!classesLoading && !activeClass && activeClasses.length > 0) {
+    return (
+      <div className="evsu-card">
+        <EmptyState icon={School} title={`No class uses ${type.component}`} description="None of your classes has this component in its grading criteria. Add it to a class's criteria to record scores here."
+          action={<Link to="/settings/grading" className="btn btn-primary">Go to Grading criteria</Link>} />
+      </div>
+    );
+  }
 
   if (!classesLoading && !activeClass) {
     return (

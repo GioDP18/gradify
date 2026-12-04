@@ -9,7 +9,7 @@ import {
   UserRound,
   Bot,
 } from 'lucide-react';
-import { assessmentTypesFor } from '../../config/assessmentTypes';
+import { assessmentTypesAcross, assessmentTypesFor } from '../../config/assessmentTypes';
 
 /** The AI assistant that answers questions about using Gradify (both roles). */
 const ASSISTANT = { to: '/assistant', label: 'Chat', icon: Bot, ready: true };
@@ -22,7 +22,8 @@ const ASSISTANT = { to: '/assistant', label: 'Chat', icon: Bot, ready: true };
  * "Assessments" follows the grading components of the class being worked on: the built-in pages
  * that the class still uses, then a page for each component its instructor added.
  */
-const assessmentItems = (cls) => assessmentTypesFor(cls).map((type) => ({ to: type.path, label: type.title, icon: type.icon, ready: true }));
+const assessmentItems = (scope) =>
+  (Array.isArray(scope) ? assessmentTypesAcross(scope) : assessmentTypesFor(scope)).map((type) => ({ to: type.path, label: type.title, icon: type.icon, ready: true }));
 const ASSESSMENTS_GROUP = { label: 'Assessments', items: assessmentItems(null) };
 
 export const NAV_GROUPS = [
@@ -55,11 +56,14 @@ export const ADMIN_NAV_GROUPS = [
   { label: 'Preferences', items: [{ to: '/settings', label: 'Settings', icon: Settings, end: true, ready: true }] },
 ];
 
-/** The sidebar for a role; for instructors, `cls` is the class being worked on (its components shape Assessments). */
-export function navGroupsFor(role, cls) {
+/**
+ * The sidebar for a role. For instructors, `scope` shapes Assessments: the working class (its own
+ * components), or, when each page picks its own class, the list of classes (all their components).
+ */
+export function navGroupsFor(role, scope) {
   if (role === 'ADMIN') return ADMIN_NAV_GROUPS;
-  if (!cls?.components) return NAV_GROUPS;
-  const items = assessmentItems(cls);
+  if (Array.isArray(scope) ? scope.length === 0 : !scope?.components) return NAV_GROUPS;
+  const items = assessmentItems(scope);
   return NAV_GROUPS.flatMap((group) => (group !== ASSESSMENTS_GROUP ? [group] : items.length ? [{ ...group, items }] : []));
 }
 
