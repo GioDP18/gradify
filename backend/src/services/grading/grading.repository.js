@@ -10,6 +10,7 @@ import { Student } from '../../models/Student.js';
 import { AttendanceRecord } from '../../models/AttendanceRecord.js';
 import { AttendanceSession } from '../../models/AttendanceSession.js';
 import { ASSESSMENT_TYPES, ASSESSMENT_STATUSES, customAssessmentType } from '../../models/assessments.js';
+import { ClassCriteria } from '../../models/ClassCriteria.js';
 import { COMPONENT_SOURCES } from './grading.defaults.js';
 
 const { ObjectId } = mongoose.Types;
@@ -42,7 +43,9 @@ export async function markStale({ classId, periods, studentIds }, { session } = 
   if (!studentIds?.length) return;
   const cls = await getClass(classId, { session });
   if (!cls) return;
-  const targets = [...new Set([...(periods ?? []), 'OVERALL'])];
+  // In a class that computes all scores as one, a Midterm change also changes the Finals result.
+  const combined = await ClassCriteria.exists({ class: cls._id, combined: true }).session(session ?? null);
+  const targets = [...new Set([...(periods ?? []), ...(combined ? ['FINALS'] : []), 'OVERALL'])];
   const ops = [];
   for (const studentId of studentIds) {
     for (const period of targets) {
@@ -92,8 +95,10 @@ export async function markFailed(classId, studentIds, message) {
 /**
  * Loads every source a period grade depends on, for many students at once.
  * Returns Map(studentId → { [componentKey]: input }) following the configuration's components.
+ * `period` may be a list of periods: their records are then read together, as one.
  */
-export async function loadPeriodInputs(cls, period, studentIds, periodConfig) {
+export async function loadPeriodInputs(cls, periods, studentIds, periodConfig) {
+  const period = Array.isArray(periods) ? { $in: periods } : periods;
   const ids = studentIds.map(toId);
   const inputs = new Map(studentIds.map((id) => [String(id), {}]));
 

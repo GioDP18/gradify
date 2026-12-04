@@ -22,6 +22,9 @@ const classCriteriaSchema = new mongoose.Schema(
   {
     class: { type: mongoose.Schema.Types.ObjectId, ref: 'Class', required: true, immutable: true },
     periodWeights: { MIDTERM: { type: Number, required: true }, FINALS: { type: Number, required: true } },
+    // true = the final grade is computed from all scores of the term as one (Midterm and Finals
+    // records together, with the Finals components); the period weights are then not used.
+    combined: { type: Boolean, default: false },
     periods: {
       MIDTERM: { components: [componentSchema] },
       FINALS: { components: [componentSchema] },

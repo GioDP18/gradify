@@ -40,6 +40,8 @@ const BUILT_IN = [
 /** Midterm and Finals are managed separately: each period has its own list of components. */
 function toForm(criteria) {
   return {
+    // true = every score of the term is computed as one for the final grade (no period weights).
+    combined: criteria.combined === true,
     periodWeights: Object.fromEntries(PERIODS.map((p) => [p.key, String(criteria.periodWeights[p.key])])),
     periods: Object.fromEntries(PERIODS.map((p) => [p.key, criteria.periods[p.key].components.map((c) => ({ key: c.key, records: c.records ?? 0, label: c.label, weight: String(c.weight) }))])),
   };
@@ -115,7 +117,7 @@ export default function GradingSettingsPage() {
   const periodTotal = totalCents(PERIODS.map((p) => form.periodWeights[p.key].trim() || '0'));
   const componentTotals = Object.fromEntries(PERIODS.map((p) => [p.key, totalCents(form.periods[p.key].map((c) => c.weight))]));
   const nameProblems = PERIODS.some((p) => form.periods[p.key].some((c) => !c.label.trim() || c.label.length > NAME_MAX));
-  const valid = periodTotal === 10000 && PERIODS.every((p) => form.periods[p.key].length > 0 && componentTotals[p.key] === 10000) && !nameProblems;
+  const valid = (form.combined || periodTotal === 10000) && PERIODS.every((p) => form.periods[p.key].length > 0 && componentTotals[p.key] === 10000) && !nameProblems;
   /** What each period loses with this save: [{ period, label, records }]. */
   const removed = PERIODS.flatMap((p) => loaded.periods[p.key].components
     .filter((c) => !form.periods[p.key].some((f) => f.key === c.key))
@@ -137,7 +139,7 @@ export default function GradingSettingsPage() {
     const other = key === 'MIDTERM' ? 'FINALS' : 'MIDTERM';
     const number = Number(value); // an empty box is 0, so the other becomes 100
     const balanced = (value.trim() === '' || WEIGHT_PATTERN.test(value.trim())) && number <= 100 ? String(Math.round((100 - number) * 100) / 100) : f.periodWeights[other];
-    return { ...f, periodWeights: { [key]: value, [other]: balanced } };
+    return { ...f, periodWeights: { ...f.periodWeights, [key]: value, [other]: balanced } };
   });
   const setComponent = (period, componentKey, field, value) =>
     setForm((f) => ({ ...f, periods: { ...f.periods, [period]: f.periods[period].map((c) => (c.key === componentKey ? { ...c, [field]: value } : c)) } }));
@@ -163,7 +165,9 @@ export default function GradingSettingsPage() {
   const submit = async () => {
     setServerErrors([]);
     const body = {
-      periodWeights: Object.fromEntries(PERIODS.map((p) => [p.key, Number(form.periodWeights[p.key])])),
+      combined: form.combined,
+      // Computed as one, the period weights are not used: the ones the class had are kept for later.
+      periodWeights: form.combined && periodTotal !== 10000 ? loaded.periodWeights : Object.fromEntries(PERIODS.map((p) => [p.key, Number(form.periodWeights[p.key])])),
       periods: Object.fromEntries(PERIODS.map((p) => [p.key, { components: form.periods[p.key].map((c) => ({ key: c.key, label: c.label.trim(), weight: Number(c.weight) })) }])),
     };
     try {
@@ -231,7 +235,7 @@ export default function GradingSettingsPage() {
       <div className="alert alert-info small d-flex gap-2" role="note">
         <UserCheck size={18} className="flex-shrink-0 mt-1" aria-hidden="true" />
         <span>
-          You manage the criteria of each of your classes: the period weights, and the components of each period. Midterm and Finals are
+          You manage the criteria of each of your classes: how the final grade is computed, the period weights, and the components of each period. Midterm and Finals are
           managed separately: in each one you can rename a component, change its weight, remove it, or add your own. A component you add gets its own page under <strong>Assessments</strong> in the menu,
           where you record its items and scores. Saving recalculates the grades of <strong>this class only</strong>.
         </span>
@@ -244,6 +248,40 @@ export default function GradingSettingsPage() {
         </div>
       )}
 
+      <section className="evsu-card p-3 p-md-4 mb-3" aria-labelledby="final-grade-method">
+        <h3 id="final-grade-method" className="h6 mb-2">How the final grade is computed</h3>
+        {editing ? (
+          <div role="radiogroup" aria-labelledby="final-grade-method">
+            {[
+              [false, 'By period', 'Midterm and Finals are each computed from their own scores, then combined by the period weights below.'],
+              [true, 'All as one', 'Every score of the term, Midterm and Finals together, is computed as one final grade. No period weights.'],
+            ].map(([value, title, text]) => (
+              <div className="form-check mb-2" key={title}>
+                <input id={`method-${title}`} type="radio" name="final-grade-method" className="form-check-input" checked={form.combined === value}
+                  onChange={() => setForm((f) => ({ ...f, combined: value }))} />
+                <label htmlFor={`method-${title}`} className="form-check-label"><span className="fw-semibold">{title}</span><span className="d-block small text-muted-evsu">{text}</span></label>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mb-0">
+            <strong>{loaded.combined ? 'All as one' : 'By period'}</strong>
+            <span className="d-block small text-muted-evsu">
+              {loaded.combined
+                ? 'Every score of the term, Midterm and Finals together, is computed as one final grade. No period weights.'
+                : 'Midterm and Finals are each computed from their own scores, then combined by the period weights below.'}
+            </span>
+          </p>
+        )}
+        {form.combined && (
+          <p className="alert alert-info small mt-3 mb-0" role="note">
+            The final grade uses the <strong>{loaded.periods.FINALS.label}</strong> components below over the records of the whole term: Midterm and Finals sessions and scores are added together.
+            The Midterm grade is still computed on its own with the Midterm components, for reference, and is not weighed into the final grade.
+          </p>
+        )}
+      </section>
+
+      {!form.combined && (
       <section className="evsu-card p-3 p-md-4 mb-3" aria-labelledby="period-weights">
         <div className="d-flex flex-wrap justify-content-between gap-2 mb-2">
           <h3 id="period-weights" className="h6 mb-0">Period weights in the final grade</h3>
@@ -263,13 +301,17 @@ export default function GradingSettingsPage() {
         </div>
         {editing && <p className="small text-muted-evsu mt-2 mb-0">The two always total 100%: change one and the other follows.</p>}
       </section>
+      )}
 
       <div className="row g-3 mb-3">
         {PERIODS.map((p) => (
           <div key={p.key} className="col-lg-6">
             <section className="evsu-card p-3 p-md-4 h-100" aria-labelledby={`components-${p.key}`}>
               <div className="d-flex flex-wrap justify-content-between gap-2 mb-2">
-                <h3 id={`components-${p.key}`} className="h6 mb-0">{loaded.periods[p.key].label}</h3>
+                <h3 id={`components-${p.key}`} className="h6 mb-0">
+                  {loaded.periods[p.key].label}
+                  {form.combined && <span className="fw-normal text-muted-evsu small"> · {p.key === 'FINALS' ? 'whole term (Midterm and Finals records)' : 'for reference'}</span>}
+                </h3>
                 {editing && <span className="small">{totalHint(componentTotals[p.key])}</span>}
               </div>
               <table className="table evsu-table mb-0">

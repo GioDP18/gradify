@@ -159,8 +159,11 @@ export default function GradingPage() {
     : isOverall
       ? ['MIDTERM', 'FINALS'].map((p) => ({
           key: p,
-          header: <>{p === 'MIDTERM' ? 'Midterm' : 'Finals'}<span className="evsu-th-sub">{config.periodWeights[p]}%</span></>,
-          label: `${p === 'MIDTERM' ? 'Midterm' : 'Finals'} (${config.periodWeights[p]}%)`,
+          // Computed as one: Finals is the whole term and is the final grade; Midterm is shown for reference.
+          header: config.combined
+            ? <>{p === 'MIDTERM' ? 'Midterm' : 'Whole term'}<span className="evsu-th-sub">{p === 'MIDTERM' ? 'for reference' : 'all scores'}</span></>
+            : <>{p === 'MIDTERM' ? 'Midterm' : 'Finals'}<span className="evsu-th-sub">{config.periodWeights[p]}%</span></>,
+          label: config.combined ? (p === 'MIDTERM' ? 'Midterm (for reference)' : 'Whole term') : `${p === 'MIDTERM' ? 'Midterm' : 'Finals'} (${config.periodWeights[p]}%)`,
           className: 'text-end text-nowrap',
           render: (r) =>
             r.current && r.periodResults?.[p] ? (
@@ -263,8 +266,10 @@ export default function GradingPage() {
       {config && (
         <p className="small text-muted-evsu">
           {isOverall
-            ? <>Final grade = Midterm × {config.periodWeights.MIDTERM}% + Finals × {config.periodWeights.FINALS}%, converted to the 1.0–5.0 scale.</>
-            : <>Each column shows its {config.criteria === 'CLASS' ? 'weight' : 'official weight'}; the grade is their weighted sum, converted to the 1.0–5.0 scale.</>}{' '}
+            ? config.combined
+              ? <>Final grade = all Midterm and Finals scores computed as one (no period weights), converted to the 1.0–5.0 scale.</>
+              : <>Final grade = Midterm × {config.periodWeights.MIDTERM}% + Finals × {config.periodWeights.FINALS}%, converted to the 1.0–5.0 scale.</>
+            : <>{config.combined && period === 'finals' && <>Computed as one: these columns cover the Midterm and Finals records together, and this is the final grade. </>}Each column shows its {config.criteria === 'CLASS' ? 'weight' : 'official weight'}; the grade is their weighted sum, converted to the 1.0–5.0 scale.</>}{' '}
           {config.criteria === 'CLASS' ? 'Graded with this class’s own criteria.' : 'Graded with the official EVSU criteria.'} {activeClass && <span className="no-print">Class {formatClassLabel(activeClass)}.</span>}
         </p>
       )}

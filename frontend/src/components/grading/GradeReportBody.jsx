@@ -29,8 +29,11 @@ export default function GradeReportBody({ grade: g, config, period }) {
       {period === 'overall' ? (
         <>
           {['MIDTERM', 'FINALS'].map((p) => (
-            <GradeBreakdown key={p} result={g.periods?.[p]} title={`${p === 'MIDTERM' ? 'Midterm' : 'Finals'} grade (${config.periodWeights[p]}% of the final grade)`} />
+            <GradeBreakdown key={p} result={g.periods?.[p]} title={config.combined
+              ? (p === 'MIDTERM' ? 'Midterm grade (for reference)' : 'Whole term: Midterm and Finals scores as one (the final grade)')
+              : `${p === 'MIDTERM' ? 'Midterm' : 'Finals'} grade (${config.periodWeights[p]}% of the final grade)`} />
           ))}
+          {!config.combined && (
           <section className="evsu-card p-3 p-md-4 mb-3 evsu-avoid-break" aria-label="Final grade computation">
             <h3 className="h6 mb-3">Final grade computation</h3>
             <div className="evsu-table-wrap">
@@ -55,9 +58,10 @@ export default function GradeReportBody({ grade: g, config, period }) {
               </table>
             </div>
           </section>
+          )}
         </>
       ) : (
-        <GradeBreakdown result={g} title={`${periodLabel} grade`} />
+        <GradeBreakdown result={g} title={config.combined && period === 'finals' ? 'Finals grade: Midterm and Finals scores as one' : `${periodLabel} grade`} />
       )}
 
       <section className="evsu-card p-3 p-md-4 evsu-avoid-break" aria-labelledby="final-result">

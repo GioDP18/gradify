@@ -223,6 +223,18 @@ describe('individual grade report', () => {
   });
 });
 
+describe('grading sheet of a class that computes all scores as one', () => {
+  it('says so, and shows Midterm for reference beside the whole term', async () => {
+    const overallRow = { ...ana, period: 'OVERALL', components: [], periodResults: { MIDTERM: { status: 'COMPLETE', percentage: 80, grade: 2.5, weight: 0 }, FINALS: { status: 'COMPLETE', percentage: 84.1, grade: 2.1, weight: 100 } } };
+    vi.mocked(gradingApi.getClassGrades).mockResolvedValue({ ...sheet, period: 'OVERALL', configuration: { ...configuration, combined: true, periodWeights: { MIDTERM: 0, FINALS: 100 } }, rows: [overallRow] });
+    renderApp('/grading?period=overall');
+    expect(await screen.findByText(/all Midterm and Finals scores computed as one \(no period weights\)/)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Whole term/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Midterm.*for reference/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Midterm × /)).not.toBeInTheDocument();
+  });
+});
+
 describe('grading criteria (per class)', () => {
   const admin = { id: 'a1', name: 'Registrar Admin', email: 'admin@evsu.edu.ph', role: 'ADMIN', status: 'ACTIVE' };
   const secondClass = { ...sampleClass, id: 'c2', subjectCode: 'IT 202', subjectTitle: 'Data Structures', section: 'BSIT-2B' };
@@ -268,6 +280,29 @@ describe('grading criteria (per class)', () => {
     expect(screen.getAllByText('50%')).toHaveLength(2);
     expect(screen.getByRole('button', { name: /Use the default criteria/ })).toBeInTheDocument();
   });
+
+  it('can compute all scores of the term as one: no period weights to fill in', async () => {
+    let saved = criteriaFor(sampleClass);
+    vi.mocked(gradingApi.getClassCriteria).mockImplementation(async () => saved);
+    vi.mocked(gradingApi.saveClassCriteria).mockImplementation(async (_id, body) => { saved = criteriaFor(sampleClass, { isDefault: false, combined: body.combined }); return saved; });
+    renderApp('/settings/grading');
+    expect(await screen.findByText('By period')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Edit criteria/ }));
+    expect(screen.getByLabelText('Midterm weight (%)')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('radio', { name: /All as one/ }));
+    expect(screen.queryByLabelText('Midterm weight (%)')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Period weights in the final grade' })).not.toBeInTheDocument();
+    expect(screen.getByText(/components below over the records of the whole term/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save criteria' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(gradingApi.saveClassCriteria).toHaveBeenCalled());
+    expect(vi.mocked(gradingApi.saveClassCriteria).mock.calls[0][1]).toMatchObject({ combined: true, periodWeights: { MIDTERM: 40, FINALS: 60 } });
+    // Shown as the class's method once saved, still without period weights.
+    expect(await screen.findByText('All as one')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Period weights in the final grade' })).not.toBeInTheDocument());
+  }, 20000);
 
   it('period weights balance themselves: changing one sets the other so they total 100%', async () => {
     renderApp('/settings/grading');

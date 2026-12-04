@@ -216,3 +216,64 @@ describe('grading criteria per class', () => {
     expect((await me.del(`/api/grading/configuration?classId=${cls.id}`)).status).toBe(409);
   });
 });
+
+describe('computing all scores of the term as one', () => {
+  const sheetRow = async (period) => (await me.get(`/api/grading/${period}?classId=${cls.id}`)).body.data;
+
+  it('Finals covers the Midterm and Finals records together and is the final grade; no period weights', async () => {
+    await records();
+    expect((await grade('overall')).grade).toMatchObject({ percentage: 84.8, completionStatus: 'COMPLETE' }); // Midterm 80 × 40% + Finals 88 × 60%
+
+    const saved = await me.put('/api/grading/configuration', { ...(await edited(() => {})), combined: true });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data).toMatchObject({ isDefault: false, combined: true, periodWeights: { MIDTERM: 40, FINALS: 60 } }); // the weights are kept for later
+
+    // Midterm on its own is unchanged. Finals: attendance 2 of 2, quizzes 160/200, activities 180/200, exams 160/200.
+    expect((await grade('midterm')).grade.percentage).toBeCloseTo(80, 6);
+    const finals = await grade('finals');
+    expect(finals.grade.percentage).toBeCloseTo(84, 6);
+    expect(finals.grade.components.find((c) => c.key === 'EXAM')).toMatchObject({ rawScore: 160, maxScore: 200, itemCount: 2 });
+    expect(finals.grade.components.find((c) => c.key === 'ATTENDANCE')).toMatchObject({ present: 2, maxScore: 2 });
+    const overall = await grade('overall');
+    expect(overall.grade.percentage).toBeCloseTo(84, 6);
+    expect(overall.grade).toMatchObject({ grade: 2.1, completionStatus: 'COMPLETE' });
+    expect(overall.configuration).toMatchObject({ combined: true, periodWeights: { MIDTERM: 0, FINALS: 100 } });
+    expect((await sheetRow('overall')).rows[0].periodResults).toMatchObject({ MIDTERM: { weight: 0 }, FINALS: { weight: 100 } });
+
+    // A Midterm score now changes the Finals and final grades at once: quizzes 200/300.
+    await item('quizzes', 'MIDTERM', 40);
+    expect((await grade('finals')).grade.percentage).toBeCloseTo(80, 6);
+    expect((await grade('overall')).grade.percentage).toBeCloseTo(80, 6);
+
+    // A Midterm item without a score makes the whole term incomplete.
+    await me.post('/api/quizzes', { classId: cls.id, title: 'Unscored', period: 'MIDTERM', date: '2026-09-12', maxScore: 10 });
+    expect((await grade('overall')).grade).toMatchObject({ completionStatus: 'INCOMPLETE', grade: null });
+    expect((await grade('finals')).grade.missingItems.map((m) => m.title)).toEqual(['Unscored']);
+  });
+
+  it('can be turned off again, back to the period weights; it needs no period weights to be sent', async () => {
+    await records();
+    const body = await edited(() => {});
+    delete body.periodWeights;
+    expect((await me.put('/api/grading/configuration', { ...body, combined: true })).status).toBe(200);
+    expect((await grade('overall')).grade.percentage).toBeCloseTo(84, 6);
+    // Without "combined", period weights are required as before.
+    expect((await me.put('/api/grading/configuration', body)).status).toBe(422);
+
+    const back = await me.put('/api/grading/configuration', { ...(await edited((_, w) => { w.MIDTERM = 50; w.FINALS = 50; })), combined: false });
+    expect(back.body.data).toMatchObject({ combined: false, periodWeights: { MIDTERM: 50, FINALS: 50 } });
+    expect((await grade('finals')).grade.percentage).toBeCloseTo(88, 6);
+    expect((await grade('overall')).grade.percentage).toBeCloseTo(84, 6); // 80 × 50% + 88 × 50%
+    expect((await grade('overall')).configuration.combined).toBe(false);
+  });
+
+  it('a component only the whole term has counts its Midterm items too', async () => {
+    const body = await edited((periods) => {
+      periods.FINALS.components.push({ key: PROJECTS, label: 'Projects', weight: 10 });
+      setWeights(periods.FINALS.components, { EXAM: 30 });
+    });
+    expect((await me.put('/api/grading/configuration', { ...body, combined: true })).status).toBe(200);
+    const [listed] = (await me.get('/api/classes')).body.data;
+    expect(listed.components.find((c) => c.key === PROJECTS).periods).toEqual(['MIDTERM', 'FINALS']);
+  });
+});

@@ -22,6 +22,8 @@ export const CRITERIA = Object.freeze({ DEFAULT: 'DEFAULT', CLASS: 'CLASS' });
 /** Stored with each computed grade: which criteria it was computed with ("shared" = the default, or "class:<revision>"). */
 export const DEFAULT_STAMP = 'shared';
 export const MAX_COMPONENTS = 12;
+/** With "compute as one", the final grade is the whole-term (Finals) result: Midterm is not weighed in. */
+const COMBINED_WEIGHTS = Object.freeze({ MIDTERM: 0, FINALS: 100 });
 
 /** The records each built-in component reads. Any other component is one the instructor added. */
 const BUILT_IN_SOURCES = Object.freeze({
@@ -42,14 +44,18 @@ function withClassCriteria(base, own) {
     periods[p] = { label: base.periods[p].label, components: components.map(({ key, label, weight, source }) => ({ key, label, weight, source })) };
   }
   const merged = { ...base, periodWeights: { MIDTERM: own.periodWeights?.MIDTERM, FINALS: own.periodWeights?.FINALS }, periods };
-  return validateConfiguration(merged).length ? null : merged;
+  if (validateConfiguration(merged).length) return null;
+  if (own.combined !== true) return { ...merged, combined: false };
+  // Computed as one: the final grade is the whole-term result alone. The weights the instructor
+  // had before are kept, for when this is turned off again.
+  return { ...merged, combined: true, savedPeriodWeights: merged.periodWeights, periodWeights: COMBINED_WEIGHTS };
 }
 
 function effective(base, own) {
   const merged = own ? withClassCriteria(base, own) : null;
   return merged
     ? { ...merged, criteria: CRITERIA.CLASS, criteriaStamp: `class:${own.revision}:${new Date(own.updatedAt).getTime()}`, criteriaUpdatedAt: own.updatedAt }
-    : { ...base, criteria: CRITERIA.DEFAULT, criteriaStamp: DEFAULT_STAMP, criteriaUpdatedAt: null };
+    : { ...base, combined: false, criteria: CRITERIA.DEFAULT, criteriaStamp: DEFAULT_STAMP, criteriaUpdatedAt: null };
 }
 
 /**
@@ -83,6 +89,8 @@ export function scoredComponents(config) {
       else found.set(c.key, { key: c.key, label: c.label, source: c.source, periods: [p] });
     }
   }
+  // Computed as one: a component of the whole-term (Finals) result counts its Midterm items too.
+  if (config.combined) for (const c of config.periods.FINALS.components) if (found.has(c.key)) found.get(c.key).periods = [...PERIODS];
   return [...found.values()];
 }
 
@@ -94,7 +102,9 @@ export function toPublicCriteria(config) {
   return {
     isDefault: config.criteria === CRITERIA.DEFAULT,
     updatedAt: config.criteriaUpdatedAt ?? null,
-    periodWeights: config.periodWeights,
+    // true = all scores of the term are computed as one; the period weights are then not used.
+    combined: config.combined === true,
+    periodWeights: config.savedPeriodWeights ?? config.periodWeights,
     periods: Object.fromEntries(PERIODS.map((p) => [p, {
       label: config.periods[p].label,
       components: config.periods[p].components.map(({ key, label, weight, source }) => ({ key, label, weight, source })),
@@ -126,16 +136,21 @@ function normalize(base, changes) {
       }),
     };
   }
-  const candidate = { ...base, periodWeights: changes.periodWeights, periods };
+  const combined = changes.combined === true;
+  let periodWeights = changes.periodWeights;
+  // Computed as one, the period weights are not used: unusable ones are replaced, not refused.
+  if (combined && validateConfiguration({ ...base, periodWeights, periods: base.periods }).length) periodWeights = base.periodWeights;
+  const candidate = { ...base, periodWeights, periods };
   problems.push(...validateConfiguration(candidate));
   if (problems.length) throw ApiError.validation(problems, 'The grading criteria are not valid. Each group of weights must add up to 100%.');
   return {
-    periodWeights: { MIDTERM: changes.periodWeights.MIDTERM, FINALS: changes.periodWeights.FINALS },
+    combined,
+    periodWeights: { MIDTERM: periodWeights.MIDTERM, FINALS: periodWeights.FINALS },
     periods: Object.fromEntries(PERIODS.map((p) => [p, { components: periods[p].components }])),
   };
 }
 
-const auditValue = (own) => (own ? { periodWeights: own.periodWeights, periods: Object.fromEntries(PERIODS.map((p) => [p, own.periods[p].components.map(({ key, label, weight }) => ({ key, label, weight }))])) } : null);
+const auditValue = (own) => (own ? { combined: own.combined === true, periodWeights: own.periodWeights, periods: Object.fromEntries(PERIODS.map((p) => [p, own.periods[p].components.map(({ key, label, weight }) => ({ key, label, weight }))])) } : null);
 
 /** Saves a class's criteria. Its grades are recalculated the next time they are read (their stamp no longer matches). */
 export async function saveClassCriteria(cls, userId, changes, req) {

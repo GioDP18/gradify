@@ -10,7 +10,7 @@ export const recalculateClass = (classId) => apiClient.post('/grading/recalculat
 export const recalculateStudent = (classId, studentId) => apiClient.post('/grading/recalculate', { classId, studentId }).then(data);
 // Grading criteria of one class (its instructor manages them): period weights and the components of each period.
 export const getClassCriteria = (classId) => apiClient.get('/grading/configuration', { params: { classId } }).then(data);
-export const saveClassCriteria = (classId, { periodWeights, periods }) => apiClient.put('/grading/configuration', { classId, periodWeights, periods }, { timeout: 120000 }).then(data);
+export const saveClassCriteria = (classId, { periodWeights, periods, combined }) => apiClient.put('/grading/configuration', { classId, periodWeights, periods, combined: combined === true }, { timeout: 120000 }).then(data);
 export const resetClassCriteria = (classId) => apiClient.delete('/grading/configuration', { params: { classId }, timeout: 120000 }).then(data);
 
 // Sharing one student's grading sheet with that student (private link, optional time limit).

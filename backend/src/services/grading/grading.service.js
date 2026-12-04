@@ -69,7 +69,10 @@ export async function recalculateStudents(classId, studentIds, { reason = 'RECAL
       const existingOverall = new Map(existing.filter((d) => d.period === 'OVERALL').map((d) => [d.student.toString(), d]));
 
       const inputsByPeriod = {};
-      for (const period of PERIODS) inputsByPeriod[period] = await repo.loadPeriodInputs(cls, period, pending, config.periods[period]);
+      // Computed as one: the Finals result reads the records of the whole term (Midterm and Finals).
+      for (const period of PERIODS) {
+        inputsByPeriod[period] = await repo.loadPeriodInputs(cls, config.combined && period === 'FINALS' ? PERIODS : period, pending, config.periods[period]);
+      }
 
       const conflicted = [];
       for (const studentId of pending) {
@@ -293,6 +296,8 @@ function publicConfigSummary(config) {
     version: config.version,
     // 'CLASS' when the class has its own criteria, 'DEFAULT' when it uses the default ones.
     criteria: config.criteria ?? 'DEFAULT',
+    // true = all scores of the term are computed as one: Finals covers Midterm and Finals records, and is the final grade.
+    combined: config.combined === true,
     periodWeights: config.periodWeights,
     periods: Object.fromEntries(PERIODS.map((p) => [p, { label: config.periods[p].label, components: config.periods[p].components.map(({ key, label, weight }) => ({ key, label, weight })) }])),
     passingGrade: config.gradeConversion.passingGrade,
