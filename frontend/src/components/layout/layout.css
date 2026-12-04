@@ -480,6 +480,15 @@
   background: var(--g-maroon-tint);
   color: var(--g-maroon);
 }
+.evsu-working-class__select:disabled {
+  cursor: not-allowed;
+}
+.evsu-working-class__note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--g-ink-soft);
+}
 .evsu-working-class__select {
   width: auto;
   min-width: 15rem;

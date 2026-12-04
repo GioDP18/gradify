@@ -102,7 +102,7 @@ export default function SettingsPage() {
           disabled={saving}
           onChange={setWorkingClass}
           description={workingClass ? (
-            <>On: you pick one class with <strong>Work in this class</strong> on the Classes page (or the dashboard filter), and Students, Attendance, the Assessments pages, and Grading all show that class. The Assessments menu lists that class&rsquo;s grading components.</>
+            <>On: you pick one class with <strong>Work in this class</strong> on the Classes page (or the dashboard filter), and Students, Attendance, the Assessments pages, and Grading all show that class; their <strong>Class</strong> selector is locked on it. The Assessments menu lists that class&rsquo;s grading components.</>
           ) : (
             <>Off: each of those pages has its own <strong>Class</strong> selector and remembers its own choice, so for example Attendance and Grading can show different classes. The Assessments menu lists the grading components of all your classes, and each of its pages offers only the classes that use that component.</>
           )}
