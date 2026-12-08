@@ -7,7 +7,8 @@ import classRoutes from './class.routes.js';
 import studentRoutes from './student.routes.js';
 import attendanceRoutes from './attendance.routes.js';
 import { createAssessmentRouter } from './assessment.routes.js';
-import { ASSESSMENT_TYPES } from '../models/assessments.js';
+import { ASSESSMENT_TYPES, CUSTOM_COMPONENT_KEY, customAssessmentType } from '../models/assessments.js';
+import { ApiError } from '../utils/ApiError.js';
 // Importing the grading routes also registers the grading engine's source-change handler.
 import gradingRoutes from './grading.routes.js';
 import dashboardRoutes from './dashboard.routes.js';
@@ -25,9 +26,9 @@ router.use('/auth', authRoutes);
 router.use('/internal', internalRoutes);
 router.use('/public', publicRoutes); // no sign-in: QR self-enrollment // cron-secret protected maintenance (no user access)
 
-// Shared grading criteria: instructors read them, the administrator edits them (D21). Mounted
-// before /grading so this path is not caught by the instructor-only grading router.
-router.use('/grading/configuration', authenticate, authorize(ROLES.INSTRUCTOR, ROLES.ADMIN), gradingConfigRoutes);
+// Grading criteria of a class, managed by its instructor. Mounted before /grading so this path
+// is not caught by the grading router's /:period routes.
+router.use('/grading/configuration', authenticate, authorize(ROLES.INSTRUCTOR), gradingConfigRoutes);
 // Administrator: instructor accounts (D23).
 router.use('/admin', authenticate, authorize(ROLES.ADMIN), adminRoutes);
 
@@ -42,6 +43,12 @@ router.use('/attendance', instructorOnly, attendanceRoutes);
 router.use('/quizzes', instructorOnly, createAssessmentRouter(ASSESSMENT_TYPES.quizzes));
 router.use('/activities', instructorOnly, createAssessmentRouter(ASSESSMENT_TYPES.activities));
 router.use('/examinations', instructorOnly, createAssessmentRouter(ASSESSMENT_TYPES.examinations));
+// Items of a component the instructor added to a class's criteria: the same routes as the three above.
+router.use('/components/:componentKey', instructorOnly, (req, res, next) => {
+  const { componentKey } = req.params;
+  if (!CUSTOM_COMPONENT_KEY.test(componentKey)) return next(ApiError.notFound('Component not found'));
+  return createAssessmentRouter(customAssessmentType(componentKey))(req, res, next);
+});
 router.use('/grading', instructorOnly, gradingRoutes);
 router.use('/dashboard', instructorOnly, dashboardRoutes);
 

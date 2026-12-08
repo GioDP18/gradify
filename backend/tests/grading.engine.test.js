@@ -378,36 +378,24 @@ describe('exports (built from persisted grades only)', () => {
   });
 });
 
-describe('grading configuration versioning', () => {
-  it('a new version recalculates every grade with the new weights and keeps history', async () => {
+describe('grading criteria of the class', () => {
+  it('new period weights recalculate every grade of the class (more in classCriteria.test.js)', async () => {
     await buildOwnerExample();
-    const current = (await me.get('/api/grading/configuration')).body.data;
-    expect(current.version).toBe(1);
+    const current = (await me.get(`/api/grading/configuration?classId=${cls.id}`)).body.data;
+    expect(current.isDefault).toBe(true);
+    const periods = Object.fromEntries(['MIDTERM', 'FINALS'].map((p) => [p, { components: current.periods[p].components.map(({ key, label, weight }) => ({ key, label, weight })) }]));
 
-    // Instructors can read the shared criteria but not change them (D21).
-    expect((await me.post('/api/grading/configuration', { periodWeights: { MIDTERM: 50, FINALS: 50 } })).status).toBe(403);
-
-    const admin = await adminSession(app);
-    const res = await admin.post('/api/grading/configuration', { periodWeights: { MIDTERM: 50, FINALS: 50 }, notes: 'Equal weighting test' });
-    expect(res.status).toBe(201);
-    expect(res.body.data.configuration.version).toBe(2);
-    expect(res.body.data.classesToRecalculate).toBe(1);
-    expect((await ComputedGrade.findOne({ student: ana.id, period: 'OVERALL' }).lean()).calcStatus).toBe('STALE');
+    const res = await me.put('/api/grading/configuration', { classId: cls.id, periodWeights: { MIDTERM: 50, FINALS: 50 }, periods });
+    expect(res.status).toBe(200);
 
     // 0.5·84.10 + 0.5·89.80 = 86.95 → 87 → 1.8
     const overall = await grade('overall', ana);
     expect(overall.percentage).toBeCloseTo(86.95, 9);
     expect(overall.grade).toBe(1.8);
-    expect((await ComputedGrade.findOne({ student: ana.id, period: 'OVERALL' }).lean()).configVersion).toBe(2);
+    expect((await ComputedGrade.findOne({ student: ana.id, period: 'OVERALL' }).lean()).criteriaStamp).toMatch(/^class:1:/);
 
-    const versions = (await me.get('/api/grading/configuration/versions')).body.data;
-    expect(versions.map((v) => [v.version, v.isActive, v.periodWeights.MIDTERM])).toEqual([[2, true, 50], [1, false, 40]]);
-  });
-
-  it('rejects invalid configurations without changing anything', async () => {
-    const admin = await adminSession(app);
-    const res = await admin.post('/api/grading/configuration', { periodWeights: { MIDTERM: 50, FINALS: 60 } });
-    expect(res.status).toBe(422);
-    expect((await me.get('/api/grading/configuration')).body.data.version).toBe(1);
+    const invalid = await me.put('/api/grading/configuration', { classId: cls.id, periodWeights: { MIDTERM: 50, FINALS: 60 }, periods });
+    expect(invalid.status).toBe(422);
+    expect((await grade('overall', ana)).grade).toBe(1.8);
   });
 });

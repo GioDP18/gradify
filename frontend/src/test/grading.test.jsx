@@ -15,10 +15,9 @@ vi.mock('../services/gradingApi', () => ({
   getStudentGradesAcrossClasses: vi.fn(),
   recalculateClass: vi.fn(),
   recalculateStudent: vi.fn(),
-  getConfiguration: vi.fn(),
-  getConfigurationVersions: vi.fn(),
-  saveConfiguration: vi.fn(),
-  saveOwnCriteria: vi.fn(),
+  getClassCriteria: vi.fn(),
+  saveClassCriteria: vi.fn(),
+  resetClassCriteria: vi.fn(),
   exportClassGrades: vi.fn(),
   exportStudentReport: vi.fn(),
   getGradeShare: vi.fn().mockResolvedValue({ share: null, student: { fullName: 'Bautista, Ana', email: null }, emailAvailable: false }),
@@ -224,157 +223,196 @@ describe('individual grade report', () => {
   });
 });
 
-describe('grading criteria settings', () => {
+describe('grading sheet of a class that computes all scores as one', () => {
+  it('says so, and shows Midterm for reference beside the whole term', async () => {
+    const overallRow = { ...ana, period: 'OVERALL', components: [], periodResults: { MIDTERM: { status: 'COMPLETE', percentage: 80, grade: 2.5, weight: 0 }, FINALS: { status: 'COMPLETE', percentage: 84.1, grade: 2.1, weight: 100 } } };
+    vi.mocked(gradingApi.getClassGrades).mockResolvedValue({ ...sheet, period: 'OVERALL', configuration: { ...configuration, combined: true, periodWeights: { MIDTERM: 0, FINALS: 100 } }, rows: [overallRow] });
+    renderApp('/grading?period=overall');
+    expect(await screen.findByText(/all Midterm and Finals scores computed as one \(no period weights\)/)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Whole term/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Midterm.*for reference/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Midterm × /)).not.toBeInTheDocument();
+  });
+});
+
+describe('grading criteria (per class)', () => {
   const admin = { id: 'a1', name: 'Registrar Admin', email: 'admin@evsu.edu.ph', role: 'ADMIN', status: 'ACTIVE' };
-  const activeConfig = {
-    id: 'cfg1', version: 1, isActive: true, effectiveDate: '2026-11-01T00:00:00Z', notes: null,
+  const secondClass = { ...sampleClass, id: 'c2', subjectCode: 'IT 202', subjectTitle: 'Data Structures', section: 'BSIT-2B' };
+  const list = (examLabel, records = 0) => [
+    { key: 'ATTENDANCE', label: 'Attendance', weight: 10, source: 'attendance', records },
+    { key: 'WRITTEN', label: 'Written Tasks/Quizzes', weight: 30, source: 'writtenQuizzes', records: 3 },
+    { key: 'PERFORMANCE', label: 'Performance Tasks/Assignments', weight: 20, source: 'performanceActivities', records },
+    { key: 'EXAM', label: examLabel, weight: 40, source: 'examinations', records },
+  ];
+  const criteriaFor = (cls, overrides = {}) => ({
+    class: { id: cls.id, subjectCode: cls.subjectCode, subjectTitle: cls.subjectTitle, section: cls.section, status: 'ACTIVE' },
+    isDefault: true, updatedAt: null, maxComponents: 12,
     periodWeights: { MIDTERM: 40, FINALS: 60 },
-    periods: {
-      MIDTERM: { label: 'Midterm Grade', components: [
-        { key: 'ATTENDANCE', label: 'Attendance', weight: 10, source: 'attendance' },
-        { key: 'WRITTEN', label: 'Written Tasks/Quizzes', weight: 30, source: 'writtenQuizzes' },
-        { key: 'PERFORMANCE', label: 'Performance Tasks/Assignments', weight: 20, source: 'performanceActivities' },
-        { key: 'EXAM', label: 'Exam (Mid-term)', weight: 40, source: 'examinations' },
-      ] },
-      FINALS: { label: 'Final Grade', components: [
-        { key: 'ATTENDANCE', label: 'Attendance', weight: 10, source: 'attendance' },
-        { key: 'WRITTEN', label: 'Written Tasks/Quizzes', weight: 30, source: 'writtenQuizzes' },
-        { key: 'PERFORMANCE', label: 'Performance Tasks/Assignments', weight: 20, source: 'performanceActivities' },
-        { key: 'EXAM', label: 'Exam (Final Exam)', weight: 40, source: 'examinations' },
-      ] },
-    },
+    periods: { MIDTERM: { label: 'Midterm Grade', components: list('Exam (Mid-term)') }, FINALS: { label: 'Final Grade', components: list('Exam (Final Exam)') } },
     gradeConversion: { passingGrade: 3, table: [{ minPercent: 95, maxPercent: 100, grade: 1 }, { minPercent: 75, maxPercent: 75, grade: 3 }], remarks: [{ minGrade: 1, maxGrade: 1.4, label: 'Excellent' }] },
     incompleteRule: { complianceMonths: 12, lapseGrade: 5 },
-    createdAt: '2026-11-01T00:00:00Z',
+    ...overrides,
+  });
+  const retype = async (input, value) => {
+    await userEvent.clear(input);
+    await userEvent.type(input, value);
   };
 
   beforeEach(() => {
-    vi.mocked(gradingApi.getConfiguration).mockResolvedValue(activeConfig);
-    vi.mocked(gradingApi.getConfigurationVersions).mockResolvedValue([activeConfig]);
+    vi.mocked(classesApi.listClasses).mockResolvedValue([sampleClass, secondClass]);
+    vi.mocked(gradingApi.getClassCriteria).mockImplementation(async (classId) => criteriaFor(classId === 'c2' ? secondClass : sampleClass, classId === 'c2' ? { isDefault: false, updatedAt: '2026-11-20T00:00:00Z', periodWeights: { MIDTERM: 50, FINALS: 50 } } : {}));
   });
 
-  it('lives under Settings; instructors see the shared criteria read-only', async () => {
+  it('lives under Settings, with a dropdown to choose the class whose criteria are shown', async () => {
     const { router } = renderApp('/grading/settings'); // old address still works
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings/grading'));
-    expect(await screen.findByRole('heading', { name: /version 1/ })).toBeInTheDocument();
-    expect(screen.getAllByText('40%').length).toBeGreaterThan(0);
-    expect(screen.getByText(/set by the administrator and apply to all classes/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Edit weights/ })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Midterm weight/)).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Grading criteria of IT 101 · BSIT-1A' })).toBeInTheDocument();
+    expect(gradingApi.getClassCriteria).toHaveBeenCalledWith('c1');
+    expect(screen.getByText(/uses the default criteria/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Use the default criteria/ })).not.toBeInTheDocument();
+
+    const picker = screen.getByRole('combobox', { name: 'Class' });
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['IT 101 · BSIT-1A — Introduction to Computing', 'IT 202 · BSIT-2B — Data Structures']);
+    await userEvent.selectOptions(picker, 'c2');
+    expect(await screen.findByRole('heading', { name: 'Grading criteria of IT 202 · BSIT-2B' })).toBeInTheDocument();
+    expect(gradingApi.getClassCriteria).toHaveBeenCalledWith('c2');
+    expect(screen.getByText(/has its own criteria, last changed/)).toBeInTheDocument();
+    expect(screen.getAllByText('50%')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Use the default criteria/ })).toBeInTheDocument();
   });
 
-  it('the administrator: weights must total 100%, then a confirmed save publishes a version for everyone', async () => {
-    vi.mocked(authApi.restoreSession).mockResolvedValue(admin);
-    vi.mocked(gradingApi.saveConfiguration).mockResolvedValue({ configuration: { ...activeConfig, version: 2 }, classesToRecalculate: 12 });
+  it('can compute all scores of the term as one: no period weights to fill in', async () => {
+    let saved = criteriaFor(sampleClass);
+    vi.mocked(gradingApi.getClassCriteria).mockImplementation(async () => saved);
+    vi.mocked(gradingApi.saveClassCriteria).mockImplementation(async (_id, body) => { saved = criteriaFor(sampleClass, { isDefault: false, combined: body.combined }); return saved; });
     renderApp('/settings/grading');
-    await userEvent.click(await screen.findByRole('button', { name: /Edit weights/ }));
+    expect(await screen.findByText('By period')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Edit criteria/ }));
+    expect(screen.getByLabelText('Midterm weight (%)')).toBeInTheDocument();
 
+    await userEvent.click(screen.getByRole('radio', { name: /All as one/ }));
+    expect(screen.queryByLabelText('Midterm weight (%)')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Period weights in the final grade' })).not.toBeInTheDocument();
+    expect(screen.getByText(/components below over the records of the whole term/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save criteria' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(gradingApi.saveClassCriteria).toHaveBeenCalled());
+    expect(vi.mocked(gradingApi.saveClassCriteria).mock.calls[0][1]).toMatchObject({ combined: true, periodWeights: { MIDTERM: 40, FINALS: 60 } });
+    // Shown as the class's method once saved, still without period weights.
+    expect(await screen.findByText('All as one')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Period weights in the final grade' })).not.toBeInTheDocument());
+  }, 20000);
+
+  it('period weights balance themselves: changing one sets the other so they total 100%', async () => {
+    renderApp('/settings/grading');
+    await userEvent.click(await screen.findByRole('button', { name: /Edit criteria/ }));
     const midterm = screen.getByLabelText('Midterm weight (%)');
-    await userEvent.clear(midterm);
-    await userEvent.type(midterm, '50');
-    expect(screen.getByText('Total 110% (must be 100%)')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save as new version' })).toBeDisabled();
-
     const finals = screen.getByLabelText('Finals weight (%)');
-    await userEvent.clear(finals);
-    await userEvent.type(finals, '50');
-    expect(screen.getByRole('button', { name: 'Save as new version' })).toBeEnabled();
+    await retype(finals, '70');
+    expect(midterm).toHaveValue('30');
+    await retype(midterm, '45.5');
+    expect(finals).toHaveValue('54.5');
+    expect(screen.getAllByText('Total 100%').length).toBeGreaterThan(0);
+    await userEvent.clear(midterm); // an empty box counts as 0, so the other becomes 100
+    expect(finals).toHaveValue('100');
+    expect(screen.getAllByText('Total 100%').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Save criteria' })).toBeEnabled();
+    await userEvent.type(midterm, 'abc'); // not a number: the other one waits, and it cannot be saved
+    expect(finals).toHaveValue('100');
+    expect(screen.getByRole('button', { name: 'Save criteria' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Class' })).toBeDisabled(); // finish this class first
+  });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save as new version' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Activate new grading criteria?' });
-    expect(dialog).toHaveTextContent('for every instructor');
+  it('Midterm and Finals are managed separately: components are added, renamed and removed per period', async () => {
+    vi.mocked(gradingApi.saveClassCriteria).mockImplementation(async (classId, body) => {
+      const saved = criteriaFor(sampleClass, {
+        isDefault: false, updatedAt: '2026-12-03T00:00:00Z', periodWeights: body.periodWeights,
+        periods: Object.fromEntries(Object.entries(body.periods).map(([k, v]) => [k, { label: k, components: v.components.map((c) => ({ ...c, source: 'x', records: 0 })) }])),
+      });
+      vi.mocked(gradingApi.getClassCriteria).mockResolvedValue(saved); // what the server answers from then on
+      return saved;
+    });
+    renderApp('/settings/grading');
+    await userEvent.click(await screen.findByRole('button', { name: /Edit criteria/ }));
+
+    // Add "Projects" to Midterm: Finals is not touched.
+    await userEvent.type(screen.getByLabelText('Name of the new Midterm component'), 'Projects');
+    await userEvent.click(screen.getByRole('button', { name: 'Add component to Midterm' }));
+    expect(screen.getByLabelText('Projects weight (Midterm)')).toHaveValue('0');
+    expect(screen.queryByLabelText('Projects weight (Finals)')).not.toBeInTheDocument();
+
+    // Remove the quizzes from Midterm only, rename the Midterm exam, and give Projects their weight.
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Written Tasks/Quizzes from Midterm' }));
+    expect(screen.queryByLabelText('Written Tasks/Quizzes weight (Midterm)')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Written Tasks/Quizzes weight (Finals)')).toHaveValue('30');
+    expect(screen.getAllByText('Total 70% (must be 100%)')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Save criteria' })).toBeDisabled();
+    await retype(screen.getByLabelText('Midterm component 3 name'), 'Midterm Examination');
+    await retype(screen.getByLabelText('Projects weight (Midterm)'), '30');
+
+    // Finals can take the same component (one page, one set of records) from the "Or add" list; what was removed can come back.
+    expect(screen.getByRole('button', { name: 'Add Written Tasks/Quizzes to Midterm' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add Projects to Finals' }));
+    expect(screen.getByLabelText('Projects weight (Finals)')).toHaveValue('0');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save criteria' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save the grading criteria of IT 101 · BSIT-1A?' });
+    expect(dialog).toHaveTextContent('Your other classes are not affected.');
+    expect(dialog).toHaveTextContent('Removed: Written Tasks/Quizzes from Midterm (3 records)');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save and recalculate' }));
 
-    await waitFor(() => expect(gradingApi.saveConfiguration).toHaveBeenCalled());
-    const sent = vi.mocked(gradingApi.saveConfiguration).mock.calls[0][0];
-    expect(sent.periodWeights).toEqual({ MIDTERM: 50, FINALS: 50 });
-    expect(sent.periods.MIDTERM.components.map((c) => [c.key, c.source, c.weight])).toEqual([
-      ['ATTENDANCE', 'attendance', 10], ['WRITTEN', 'writtenQuizzes', 30], ['PERFORMANCE', 'performanceActivities', 20], ['EXAM', 'examinations', 40],
+    await waitFor(() => expect(gradingApi.saveClassCriteria).toHaveBeenCalled());
+    const [classId, sent] = vi.mocked(gradingApi.saveClassCriteria).mock.calls[0];
+    expect(classId).toBe('c1');
+    expect(sent.periodWeights).toEqual({ MIDTERM: 40, FINALS: 60 });
+    const added = sent.periods.MIDTERM.components.at(-1).key;
+    expect(added).toMatch(/^CUSTOM_[A-Z]{8}$/);
+    expect(sent.periods.MIDTERM.components).toEqual([
+      { key: 'ATTENDANCE', label: 'Attendance', weight: 10 }, { key: 'PERFORMANCE', label: 'Performance Tasks/Assignments', weight: 20 },
+      { key: 'EXAM', label: 'Midterm Examination', weight: 40 }, { key: added, label: 'Projects', weight: 30 },
     ]);
-    expect(await screen.findByText(/Criteria version 2 is now active for every class. Grades in 12 classes/)).toBeInTheDocument();
-  });
+    expect(sent.periods.FINALS.components.map((c) => [c.key, c.label, c.weight])).toEqual([
+      ['ATTENDANCE', 'Attendance', 10], ['WRITTEN', 'Written Tasks/Quizzes', 30], ['PERFORMANCE', 'Performance Tasks/Assignments', 20], ['EXAM', 'Exam (Final Exam)', 40], [added, 'Projects', 0],
+    ]);
+    expect(await screen.findByText('Grading criteria saved for IT 101 · BSIT-1A. Its grades were recalculated.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save criteria' })).not.toBeInTheDocument(); // back to reading
+    expect(screen.getAllByText('Projects')).toHaveLength(2);
+  }, 20000);
 
-  it('shows server validation errors', async () => {
-    vi.mocked(authApi.restoreSession).mockResolvedValue(admin);
-    vi.mocked(gradingApi.saveConfiguration).mockRejectedValue(new ApiClientError({ status: 422, code: 'VALIDATION_ERROR', message: 'invalid', details: [{ field: 'periodWeights', message: 'Midterm and Finals weights must add up to 100%' }] }));
-    renderApp('/settings/grading');
-    await userEvent.click(await screen.findByRole('button', { name: /Edit weights/ }));
-    const label = screen.getByLabelText('Midterm component 1 label');
-    await userEvent.type(label, ' (class sessions)');
-    await userEvent.click(screen.getByRole('button', { name: 'Save as new version' }));
+  it('shows why a save was refused, and puts a class back on the default criteria', async () => {
+    vi.mocked(gradingApi.saveClassCriteria).mockRejectedValue(new ApiClientError({ status: 422, code: 'VALIDATION_ERROR', message: 'invalid', details: [{ field: 'periods.MIDTERM.components', message: 'Midterm component weights must add up to 100%' }] }));
+    vi.mocked(gradingApi.resetClassCriteria).mockImplementation(async () => {
+      vi.mocked(gradingApi.getClassCriteria).mockResolvedValue(criteriaFor(secondClass)); // what the server answers from then on
+      return criteriaFor(secondClass);
+    });
+    renderApp('/settings/grading?classId=c2');
+    await userEvent.click(await screen.findByRole('button', { name: /Edit criteria/ }));
+    await userEvent.type(screen.getByLabelText('Midterm component 1 name'), ' (class sessions)');
+    await userEvent.click(screen.getByRole('button', { name: 'Save criteria' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save and recalculate' }));
-    expect(await screen.findByText('Midterm and Finals weights must add up to 100%')).toBeInTheDocument();
-  });
+    expect(await screen.findByText('Midterm component weights must add up to 100%')).toBeInTheDocument();
+    expect(vi.mocked(gradingApi.saveClassCriteria).mock.calls[0][0]).toBe('c2');
 
-  describe('an instructor\'s own weights (when the administrator allows them)', () => {
-    const equal = (periods) => Object.fromEntries(Object.entries(periods).map(([p, v]) => [p, { ...v, components: v.components.map((c) => ({ ...c, weight: 25 })) }]));
-    const saved = { periodWeights: { MIDTERM: 50, FINALS: 50 }, periods: equal(activeConfig.periods), updatedAt: '2026-11-20T00:00:00Z' };
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: /Use the default criteria/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Use the default criteria for IT 202 · BSIT-2B?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Use the default criteria' }));
+    await waitFor(() => expect(gradingApi.resetClassCriteria).toHaveBeenCalledWith('c2'));
+    expect(await screen.findByText(/IT 202 · BSIT-2B now uses the default criteria/)).toBeInTheDocument();
+    expect(await screen.findByText(/uses the default criteria \(the official/)).toBeInTheDocument();
+  }, 20000);
 
-    it('sets own weights: labels stay fixed, totals must be 100%, and saving puts them in use', async () => {
-      vi.mocked(gradingApi.getConfiguration).mockResolvedValue({ ...activeConfig, ownCriteria: { allowed: true, inUse: false, saved: null } });
-      vi.mocked(gradingApi.saveOwnCriteria).mockResolvedValue({ ownCriteria: { allowed: true, inUse: true, saved }, classesToRecalculate: 2 });
-      renderApp('/settings/grading');
+  it('is not open to the administrator, and asks for a class when there is none', async () => {
+    vi.mocked(classesApi.listClasses).mockResolvedValue([]);
+    const first = renderApp('/settings/grading');
+    expect(await screen.findByText('Create a class first')).toBeInTheDocument();
+    expect(gradingApi.getClassCriteria).not.toHaveBeenCalled();
+    first.unmount();
 
-      expect(await screen.findByRole('heading', { name: /version 1/ })).toBeInTheDocument();
-      expect(screen.getByText(/Your classes currently use the/)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Use my own weights' })).not.toBeInTheDocument(); // nothing saved yet
-      await userEvent.click(screen.getByRole('button', { name: 'Set my own weights' }));
-
-      expect(screen.getByRole('heading', { name: 'My grading criteria' })).toBeInTheDocument();
-      expect(screen.queryByLabelText('Midterm component 1 label')).not.toBeInTheDocument(); // only weights are the instructor's
-      expect(screen.queryByLabelText('Reason for this change')).not.toBeInTheDocument();
-
-      const midterm = screen.getByLabelText('Midterm weight (%)');
-      await userEvent.clear(midterm);
-      await userEvent.type(midterm, '50');
-      expect(screen.getByRole('button', { name: 'Save and use my weights' })).toBeDisabled();
-      const finals = screen.getByLabelText('Finals weight (%)');
-      await userEvent.clear(finals);
-      await userEvent.type(finals, '50');
-
-      await userEvent.click(screen.getByRole('button', { name: 'Save and use my weights' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Grade your classes with your own weights?' });
-      expect(dialog).toHaveTextContent('your classes');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Save and recalculate' }));
-
-      await waitFor(() => expect(gradingApi.saveOwnCriteria).toHaveBeenCalledWith({
-        inUse: true,
-        periodWeights: { MIDTERM: 50, FINALS: 50 },
-        componentWeights: { MIDTERM: { ATTENDANCE: 10, WRITTEN: 30, PERFORMANCE: 20, EXAM: 40 }, FINALS: { ATTENDANCE: 10, WRITTEN: 30, PERFORMANCE: 20, EXAM: 40 } },
-      }));
-      expect(gradingApi.saveConfiguration).not.toHaveBeenCalled();
-      expect(await screen.findByText(/Your own weights are now used for your 2 classes/)).toBeInTheDocument();
-    });
-
-    it('shows the weights in use and switches between own and shared without losing them', async () => {
-      vi.mocked(gradingApi.getConfiguration).mockResolvedValue({ ...activeConfig, ownCriteria: { allowed: true, inUse: true, saved } });
-      vi.mocked(gradingApi.saveOwnCriteria).mockResolvedValue({ ownCriteria: { allowed: true, inUse: false, saved }, classesToRecalculate: 2 });
-      renderApp('/settings/grading');
-
-      expect(await screen.findByRole('heading', { name: 'My grading criteria' })).toBeInTheDocument();
-      expect(screen.getByText(/based on shared criteria version 1/)).toBeInTheDocument();
-      expect(screen.getAllByText('50%')).toHaveLength(2); // own period weights, not the shared 40 / 60
-      expect(screen.getAllByText('25%').length).toBe(8);
-      expect(screen.getByRole('button', { name: 'Edit my weights' })).toBeInTheDocument();
-
-      vi.mocked(gradingApi.getConfiguration).mockResolvedValue({ ...activeConfig, ownCriteria: { allowed: true, inUse: false, saved } });
-      await userEvent.click(screen.getByRole('button', { name: 'Use the shared criteria' }));
-      await waitFor(() => expect(gradingApi.saveOwnCriteria).toHaveBeenCalledWith({ inUse: false }));
-      expect(await screen.findByText(/Your classes now use the shared criteria. Your own weights are kept/)).toBeInTheDocument();
-      expect(await screen.findByRole('heading', { name: /version 1/ })).toBeInTheDocument();
-      expect(screen.getAllByText('60%').length).toBeGreaterThan(0);
-
-      await userEvent.click(screen.getByRole('button', { name: 'Use my own weights' }));
-      await waitFor(() => expect(gradingApi.saveOwnCriteria).toHaveBeenLastCalledWith({ inUse: true }));
-    });
-
-    it('offers nothing while the administrator has it turned off, even with weights saved earlier', async () => {
-      vi.mocked(gradingApi.getConfiguration).mockResolvedValue({ ...activeConfig, ownCriteria: { allowed: false, inUse: false, saved } });
-      renderApp('/settings/grading');
-      expect(await screen.findByRole('heading', { name: /version 1/ })).toBeInTheDocument();
-      expect(screen.getByText(/set by the administrator and apply to all classes/)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /my own weights|my weights/i })).not.toBeInTheDocument();
-      expect(screen.getAllByText('40%').length).toBeGreaterThan(0);
-    });
+    vi.mocked(authApi.restoreSession).mockResolvedValue(admin);
+    renderApp('/settings/grading');
+    expect(await screen.findByText(/access/i)).toBeInTheDocument();
+    expect(gradingApi.getClassCriteria).not.toHaveBeenCalled();
   });
 });

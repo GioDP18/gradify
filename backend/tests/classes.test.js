@@ -33,6 +33,25 @@ describe('classes API', () => {
     expect(await AuditLog.countDocuments({ action: 'CLASS_CREATE' })).toBe(1);
   });
 
+  it('keeps an optional lecture and laboratory schedule, empty where nothing is given', async () => {
+    const plain = await create();
+    expect(plain.body.data).toMatchObject({ lecTime: null, lecDay: null, lecRoom: null, lecBuilding: null, labTime: null, labDay: null, labRoom: null, labBuilding: null });
+
+    const res = await create(validClass({ section: 'BSIT-1B', lecTime: ' 2:00-4:00 ', lecDay: 'SAT', lecRoom: '', lecBuilding: null, labTime: '2:00-5:00', labDay: 'WED', labRoom: 'CLab 1', labBuilding: 'CC IT' }));
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ lecTime: '2:00-4:00', lecDay: 'SAT', lecRoom: null, lecBuilding: null, labTime: '2:00-5:00', labDay: 'WED', labRoom: 'CLab 1', labBuilding: 'CC IT' });
+
+    // Changing one leaves the others; clearing one sets it back to "not given".
+    const edit = await request(app).put(`/api/classes/${res.body.data.id}`).set(auth).send({ lecRoom: 'Room 201', labRoom: '' });
+    expect(edit.body.data).toMatchObject({ lecRoom: 'Room 201', labRoom: null, labDay: 'WED', lecTime: '2:00-4:00' });
+    const list = await request(app).get('/api/classes').set(auth);
+    expect(list.body.data.find((c) => c.id === res.body.data.id)).toMatchObject({ lecRoom: 'Room 201', labBuilding: 'CC IT' });
+
+    const tooLong = await create(validClass({ section: 'BSIT-1C', lecRoom: 'x'.repeat(61), labDay: 5 }));
+    expect(tooLong.status).toBe(422);
+    expect(tooLong.body.error.details.map((d) => d.field)).toEqual(expect.arrayContaining(['lecRoom', 'labDay']));
+  });
+
   it('validates every field', async () => {
     const res = await create({ subjectCode: '', schoolYear: '2026-2028', semester: 'THIRD', termEndDate: '18/12/2026' });
     expect(res.status).toBe(422);

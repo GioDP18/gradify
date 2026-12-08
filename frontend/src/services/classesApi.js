@@ -10,6 +10,12 @@ export async function createClass(data) {
   return response.data.data;
 }
 
+/** A class and its students in one step, from a class list: { …class details, students, dryRun?, skipInvalid? } → the server's report. */
+export async function importClass(data) {
+  const response = await apiClient.post('/classes/import', data, { timeout: 60000 });
+  return response.data.data;
+}
+
 export async function updateClass(id, data) {
   const response = await apiClient.put(`/classes/${id}`, data);
   return response.data.data;

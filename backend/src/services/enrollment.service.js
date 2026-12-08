@@ -25,8 +25,9 @@ async function assertActiveClass(instructorId, classId, { session } = {}) {
  * Enrolls the given (already ownership-checked or to-be-checked) students in a class.
  * Re-enrolls previously dropped students. Idempotent for students already enrolled.
  */
-export async function enrollStudentIds(instructorId, classId, studentIds, req, { session, audit = true } = {}) {
-  await assertActiveClass(instructorId, classId, { session });
+export async function enrollStudentIds(instructorId, classId, studentIds, req, { session, audit = true, classChecked = false } = {}) {
+  // classChecked: the caller created this class in the same transaction (class import), so it is the instructor's and active.
+  if (!classChecked) await assertActiveClass(instructorId, classId, { session });
   const ids = [...new Set(studentIds.map(String))];
   const students = await Student.find({ _id: { $in: ids }, instructor: instructorId }).session(session ?? null).lean();
   if (students.length !== ids.length) throw ApiError.notFound('One or more students were not found');

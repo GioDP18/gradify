@@ -181,3 +181,89 @@ describe('score entry', () => {
     expect(await screen.findByText('Draft — not counted toward grades')).toBeInTheDocument();
   });
 });
+
+describe('components the instructor added to a class', () => {
+  const PROJECTS = 'CUSTOM_ABCDEFGH';
+  const withProjects = {
+    ...sampleClass,
+    components: [
+      { key: 'WRITTEN', label: 'Written Tasks/Quizzes', source: 'writtenQuizzes', periods: ['MIDTERM', 'FINALS'] },
+      { key: PROJECTS, label: 'Projects', source: 'custom', periods: ['MIDTERM'] }, // Midterm only
+    ],
+  };
+  beforeEach(() => vi.mocked(classesApi.listClasses).mockResolvedValue([withProjects]));
+
+  it('the Assessments menu follows the class: its own component is linked, removed ones are not', async () => {
+    renderApp('/classes');
+    const sidebar = await screen.findByRole('complementary', { name: 'Main navigation' });
+    expect(await within(sidebar).findByRole('link', { name: 'Projects' })).toHaveAttribute('href', `/components/${PROJECTS}`);
+    expect(within(sidebar).getByRole('link', { name: 'Written Quizzes' })).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: 'Performance Activities' })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: 'Examinations' })).not.toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: 'Attendance' })).toBeInTheDocument();
+  });
+
+  it('has its own list and score pages, named after the component', async () => {
+    const { router } = renderApp(`/components/${PROJECTS}`);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Projects' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Quiz 1' })).toHaveAttribute('href', `/components/${PROJECTS}/q1`);
+    expect(assessmentsApi.listAssessments).toHaveBeenCalledWith(`/components/${PROJECTS}`, expect.objectContaining({ classId: 'c1', period: 'MIDTERM' }));
+    expect(screen.getByText('Projects', { selector: 'strong' })).toBeInTheDocument(); // "Counts toward Projects"
+
+    // Finals does not use this component in this class: the page says its Finals items do not count.
+    await router.navigate(`/components/${PROJECTS}?period=FINALS`);
+    expect(await screen.findByText(/items here do not count toward the Finals grade/)).toBeInTheDocument();
+
+    await router.navigate(`/components/${PROJECTS}/q1`);
+    expect(await screen.findByLabelText('Score for Bautista, Ana')).toBeInTheDocument();
+    expect(assessmentsApi.getScoreSheet).toHaveBeenCalledWith(`/components/${PROJECTS}`, 'q1');
+    expect(screen.getByRole('link', { name: /All projects/ })).toHaveAttribute('href', `/components/${PROJECTS}`);
+  });
+});
+
+describe('Assessments menu and class choices, with and without a working class', () => {
+  const PROJECTS = 'CUSTOM_ABCDEFGH';
+  const builtIn = (key, label) => ({ key, label, source: 'x', periods: ['MIDTERM', 'FINALS'] });
+  // IT 101 has quizzes and exams; IT 233 has quizzes and its own Projects.
+  const first = { ...sampleClass, components: [builtIn('WRITTEN', 'Written Tasks/Quizzes'), builtIn('EXAM', 'Exam')] };
+  const second = {
+    ...sampleClass, id: 'c2', subjectCode: 'IT 233', subjectTitle: 'Object Oriented Programming', section: '2A',
+    components: [builtIn('WRITTEN', 'Written Tasks/Quizzes'), { key: PROJECTS, label: 'Projects', source: 'custom', periods: ['MIDTERM', 'FINALS'] }],
+  };
+  const menu = async () => {
+    const sidebar = await screen.findByRole('complementary', { name: 'Main navigation' });
+    await within(sidebar).findByRole('link', { name: 'Written Quizzes' });
+    return ['Written Quizzes', 'Performance Activities', 'Examinations', 'Projects'].filter((name) => within(sidebar).queryByRole('link', { name }));
+  };
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.mocked(classesApi.listClasses).mockResolvedValue([first, second]);
+  });
+
+  it('working class on: the menu shows only the working class’s components', async () => {
+    renderApp('/classes');
+    await waitFor(async () => expect(await menu()).toEqual(['Written Quizzes', 'Examinations']));
+  });
+
+  it('working class off: the menu shows the components of every class, and each page offers only the classes that have it', async () => {
+    vi.mocked(authApi.restoreSession).mockResolvedValue({ ...instructor, preferences: { workingClass: false } });
+    const { router } = renderApp('/quizzes');
+    await waitFor(async () => expect(await menu()).toEqual(['Written Quizzes', 'Examinations', 'Projects']));
+    const options = () => within(screen.getByRole('combobox', { name: 'Class' })).getAllByRole('option').map((o) => o.textContent);
+
+    // Both classes have quizzes.
+    expect(options()).toEqual([expect.stringContaining('IT 101'), expect.stringContaining('IT 233')]);
+
+    // Only IT 101 has exams, only IT 233 has Projects: the page opens in that class.
+    await router.navigate('/examinations');
+    await waitFor(() => expect(options()).toEqual([expect.stringContaining('IT 101')]));
+    await waitFor(() => expect(assessmentsApi.listAssessments).toHaveBeenLastCalledWith('/examinations', expect.objectContaining({ classId: 'c1' })));
+    await router.navigate(`/components/${PROJECTS}`);
+    await waitFor(() => expect(options()).toEqual([expect.stringContaining('IT 233')]));
+    await waitFor(() => expect(assessmentsApi.listAssessments).toHaveBeenLastCalledWith(`/components/${PROJECTS}`, expect.objectContaining({ classId: 'c2' })));
+
+    // No class has performance tasks: the page says so instead of opening in a class without them.
+    await router.navigate('/activities');
+    expect(await screen.findByText('No class uses Performance Tasks/Assignments')).toBeInTheDocument();
+  }, 20000);
+});

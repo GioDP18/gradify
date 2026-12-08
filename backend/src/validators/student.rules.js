@@ -76,10 +76,11 @@ const LABELS = {
 /**
  * Validates and normalizes student input.
  * @param {object} input raw values
- * @param {{ partial?: boolean }} options partial=true for updates (only provided fields are checked)
+ * @param {{ partial?: boolean, optional?: string[] }} options partial=true for updates (only provided fields are checked);
+ *   optional = fields that may be left out here although they are normally required (a registrar's class list has no emails)
  * @returns {{ value: object, errors: {field: string, message: string}[] }}
  */
-export function validateStudentInput(input, { partial = false } = {}) {
+export function validateStudentInput(input, { partial = false, optional = [] } = {}) {
   const value = {};
   const errors = [];
   const source = input && typeof input === 'object' ? input : {};
@@ -94,7 +95,7 @@ export function validateStudentInput(input, { partial = false } = {}) {
       continue;
     }
     if (isBlank(raw)) {
-      if (rule.required) errors.push({ field, message: `${LABELS[field]} is required` });
+      if (rule.required && !optional.includes(field)) errors.push({ field, message: `${LABELS[field]} is required` });
       else value[field] = field === 'enrollmentStatus' ? (partial ? undefined : 'ENROLLED') : null;
       if (value[field] === undefined) delete value[field];
       continue;

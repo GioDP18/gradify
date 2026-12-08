@@ -4,9 +4,10 @@ import Modal from '../common/Modal';
 import Spinner from '../common/Spinner';
 import { TextField, SelectField, applyServerErrors } from '../common/FormField';
 import { SEMESTER_LABELS } from '../../context/ClassContext';
+import { SCHEDULE_GROUPS, SCHEDULE_MAX_LENGTH, SCHEDULE_NAMES, scheduleFormValues, schedulePayload } from '../../utils/classSchedule';
 
 const SEMESTER_OPTIONS = Object.entries(SEMESTER_LABELS).map(([value, label]) => ({ value, label }));
-const FIELDS = ['subjectCode', 'subjectTitle', 'section', 'schoolYear', 'semester', 'termEndDate'];
+const FIELDS = ['subjectCode', 'subjectTitle', 'section', 'schoolYear', 'semester', 'termEndDate', ...SCHEDULE_NAMES];
 
 function defaultSchoolYear(today = new Date()) {
   // Philippine school years start around August.
@@ -16,7 +17,7 @@ function defaultSchoolYear(today = new Date()) {
 
 function toFormValues(cls) {
   if (!cls) {
-    return { subjectCode: '', subjectTitle: '', section: '', schoolYear: defaultSchoolYear(), semester: '', termEndDate: '' };
+    return { subjectCode: '', subjectTitle: '', section: '', schoolYear: defaultSchoolYear(), semester: '', termEndDate: '', ...scheduleFormValues(null) };
   }
   return {
     subjectCode: cls.subjectCode,
@@ -25,6 +26,7 @@ function toFormValues(cls) {
     schoolYear: cls.schoolYear,
     semester: cls.semester,
     termEndDate: cls.termEndDate ? cls.termEndDate.slice(0, 10) : '',
+    ...scheduleFormValues(cls),
   };
 }
 
@@ -50,7 +52,7 @@ export default function ClassFormModal({ open, initialClass, onClose, onSubmit }
   const submit = async (values) => {
     setFormError(null);
     try {
-      await onSubmit({ ...values, subjectCode: values.subjectCode.trim(), section: values.section.trim(), subjectTitle: values.subjectTitle.trim() });
+      await onSubmit({ ...values, subjectCode: values.subjectCode.trim(), section: values.section.trim(), subjectTitle: values.subjectTitle.trim(), ...schedulePayload(values) });
     } catch (error) {
       if (!applyServerErrors(error, setError, FIELDS)) setFormError(error.message);
     }
@@ -65,6 +67,7 @@ export default function ClassFormModal({ open, initialClass, onClose, onSubmit }
   return (
     <Modal
       open={open}
+      size="lg"
       title={isEdit ? 'Edit class' : 'New class'}
       onClose={handleClose}
       closeDisabled={isSubmitting}
@@ -151,6 +154,24 @@ export default function ClassFormModal({ open, initialClass, onClose, onSubmit }
           error={errors.termEndDate?.message}
           {...register('termEndDate', { required: 'Term end date is required.' })}
         />
+        <fieldset className="mb-0">
+          <legend className="h6 mb-1">Schedule <span className="fw-normal text-muted-evsu small">(optional)</span></legend>
+          <p className="small text-muted-evsu mb-2">When and where the class meets, as on the registrar&rsquo;s class list. Leave empty what does not apply.</p>
+          {SCHEDULE_GROUPS.map((group) => (
+            <div className="row gx-3" key={group.title}>
+              {group.fields.map((f) => (
+                <div className="col-6 col-sm-3" key={f.name}>
+                  <TextField
+                    label={f.label}
+                    placeholder={f.placeholder}
+                    error={errors[f.name]?.message}
+                    {...register(f.name, { maxLength: { value: SCHEDULE_MAX_LENGTH, message: `At most ${SCHEDULE_MAX_LENGTH} characters.` } })}
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
+        </fieldset>
       </form>
     </Modal>
   );

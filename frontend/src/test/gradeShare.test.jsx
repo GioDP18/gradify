@@ -13,7 +13,7 @@ vi.mock('../services/classesApi', () => ({ listClasses: vi.fn() }));
 vi.mock('../services/publicApi', () => ({ getJoinInfo: vi.fn(), selfEnroll: vi.fn(), getSharedGrades: vi.fn() }));
 vi.mock('../services/gradingApi', () => ({
   getClassGrades: vi.fn(), getStudentGrade: vi.fn(), getStudentGradesAcrossClasses: vi.fn(), recalculateClass: vi.fn(), recalculateStudent: vi.fn(),
-  getConfiguration: vi.fn(), getConfigurationVersions: vi.fn(), saveConfiguration: vi.fn(), exportClassGrades: vi.fn(), exportStudentReport: vi.fn(),
+  getClassCriteria: vi.fn(), saveClassCriteria: vi.fn(), resetClassCriteria: vi.fn(), exportClassGrades: vi.fn(), exportStudentReport: vi.fn(),
   setGradeShareMany: vi.fn(), stopGradeShareMany: vi.fn(),
   getGradeShare: vi.fn(), setGradeShare: vi.fn(), stopGradeShare: vi.fn(), emailGradeShare: vi.fn(),
 }));

@@ -41,7 +41,7 @@ export const validStudent = (overrides = {}) => {
   };
 };
 
-/** Logs in a fresh administrator (manages instructors and the shared criteria). */
+/** Logs in a fresh administrator (manages instructor accounts). */
 export async function adminSession(app) {
   return instructorSession(app, { role: ROLES.ADMIN });
 }

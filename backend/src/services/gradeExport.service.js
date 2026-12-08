@@ -37,7 +37,8 @@ function header(cls, period, configuration) {
 }
 
 function weightsLine(period, configuration) {
-  const lead = configuration.criteria === 'OWN' ? 'Weights (the instructor’s own criteria)' : 'Official weights';
+  const lead = configuration.criteria === 'CLASS' ? 'Weights (this class’s own criteria)' : 'Official weights';
+  if (configuration.combined && period === 'OVERALL') return 'Final grade: all Midterm and Finals scores computed as one (no period weights)';
   if (period === 'OVERALL') return `${lead}: Midterm ${configuration.periodWeights.MIDTERM}% · Finals ${configuration.periodWeights.FINALS}%`;
   return `${lead}: ${configuration.periods[period].components.map((c) => `${c.label} ${c.weight}%`).join(' · ')}`;
 }
@@ -51,8 +52,8 @@ function sheetColumns(period, configuration) {
   let middle;
   if (period === 'OVERALL') {
     middle = ['MIDTERM', 'FINALS'].flatMap((p) => [
-      { label: `${PERIOD_LABEL[p]} % (${configuration.periodWeights[p]}%)`, value: (r) => (r.current ? pct(r.periodResults?.[p]?.percentage) : '') },
-      { label: `${PERIOD_LABEL[p]} Grade`, value: (r) => (r.current && r.periodResults?.[p]?.grade != null ? Number(r.periodResults[p].grade).toFixed(1) : '') },
+      { label: configuration.combined ? (p === 'FINALS' ? 'Whole term %' : 'Midterm % (for reference)') : `${PERIOD_LABEL[p]} % (${configuration.periodWeights[p]}%)`, value: (r) => (r.current ? pct(r.periodResults?.[p]?.percentage) : '') },
+      { label: configuration.combined && p === 'FINALS' ? 'Whole term Grade' : `${PERIOD_LABEL[p]} Grade`, value: (r) => (r.current && r.periodResults?.[p]?.grade != null ? Number(r.periodResults[p].grade).toFixed(1) : '') },
     ]);
   } else {
     middle = configuration.periods[period].components.map((c) => ({
@@ -157,7 +158,7 @@ export async function exportStudentReport(instructorId, classId, periodParam, st
       if (!pr) continue;
       sheets.push({
         name: PERIOD_LABEL[p],
-        preamble: [...preamble, [`${PERIOD_LABEL[p]}: ${pr.current ? `${pct(pr.percentage)}% → ${gradeText(pr) || '—'} (${statusText(pr)})` : statusText(pr)} · weight ${data.configuration.periodWeights[p]}% of the final grade`]],
+        preamble: [...preamble, [`${PERIOD_LABEL[p]}: ${pr.current ? `${pct(pr.percentage)}% → ${gradeText(pr) || '—'} (${statusText(pr)})` : statusText(pr)} · ${data.configuration.combined ? (p === 'FINALS' ? 'all scores of the term computed as one: this is the final grade' : 'for reference, not weighed into the final grade') : `weight ${data.configuration.periodWeights[p]}% of the final grade`}`]],
         columns: BREAKDOWN_COLUMNS,
         rows: breakdownRows(pr),
       });

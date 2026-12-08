@@ -13,6 +13,9 @@
  *  D8     A component with no items/sessions → grade not computable (weights never redistributed).
  *  D13    Dropped enrollment → DRP.
  *  D18    INC still incomplete after termEndDate + complianceMonths → lapses to 5.0.
+ *  D19    A class may compute all scores of the term as one (configuration.combined): the Finals
+ *         result is then computed over the Midterm and Finals records together, and it alone is
+ *         the overall grade (no period weights). The Midterm grade is still computed on its own.
  */
 import { roundHalfUp, stripFloatNoise, preciseSum, addMonths } from './grading.utils.js';
 import { COMPONENT_SOURCES } from './grading.defaults.js';
@@ -147,7 +150,8 @@ export function incDeadline(termEndDate, incompleteRule) {
  * An INC past its deadline lapses to the configured lapse grade (D18).
  */
 export function computeOverall({ configuration, periods, dropped = false, termEndDate = null, now = new Date() }) {
-  const periodKeys = Object.keys(configuration.periodWeights);
+  // Computed as one (D19): only the whole-term result counts; the Midterm grade does not hold it back.
+  const periodKeys = configuration.combined ? ['FINALS'] : Object.keys(configuration.periodWeights);
   const results = periodKeys.map((key) => periods[key]);
   const missingItems = results.flatMap((r) => (r?.missingItems ?? []).map((m) => ({ period: r.period, ...m })));
   const deadline = incDeadline(termEndDate, configuration.incompleteRule);

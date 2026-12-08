@@ -16,7 +16,6 @@ import { ROLES } from '../src/models/User.js';
 import { Class } from '../src/models/Class.js';
 import { Student } from '../src/models/Student.js';
 import { Enrollment } from '../src/models/Enrollment.js';
-import { GradingConfiguration } from '../src/models/GradingConfiguration.js';
 import { useTestDatabase } from './helpers/db.js';
 import { adminSession, createUser, instructorSession, loginAs, validClass, validStudent } from './helpers/factories.js';
 
@@ -29,6 +28,8 @@ const RANDOM_ID = '64b0c0ffee0000000000abcd';
  *         | 'public' (no sign-in) | 'cron' (shared secret, never a user token)
  */
 const ASSESSMENTS = ['quizzes', 'activities', 'examinations'];
+// The same routes again for the items of a component an instructor added to a class.
+const ASSESSMENT_MOUNTS = [...ASSESSMENTS, 'components/:componentKey'];
 const r = (access, method, route) => ({ access, method, route });
 const ROUTES = [
   r('public', 'get', '/api/health'),
@@ -44,13 +45,11 @@ const ROUTES = [
 
   r('admin', 'get', '/api/admin/users'), r('admin', 'post', '/api/admin/users'),
   r('admin', 'put', '/api/admin/users/:id/status'), r('admin', 'put', '/api/admin/users/:id/password'),
-  r('admin', 'get', '/api/admin/settings'), r('admin', 'patch', '/api/admin/settings'),
 
-  r('staff', 'get', '/api/grading/configuration'), r('staff', 'get', '/api/grading/configuration/versions'),
-  r('admin', 'post', '/api/grading/configuration'),
-  r('instructor', 'put', '/api/grading/configuration/mine'),
+  // Grading criteria belong to each class's instructor; the administrator has no part in them.
+  r('instructor', 'get', '/api/grading/configuration'), r('instructor', 'put', '/api/grading/configuration'), r('instructor', 'delete', '/api/grading/configuration'),
 
-  r('instructor', 'get', '/api/classes'), r('instructor', 'post', '/api/classes'),
+  r('instructor', 'get', '/api/classes'), r('instructor', 'post', '/api/classes'), r('instructor', 'post', '/api/classes/import'),
   r('instructor', 'get', '/api/classes/:id'), r('instructor', 'put', '/api/classes/:id'), r('instructor', 'delete', '/api/classes/:id'),
   r('instructor', 'post', '/api/classes/:id/restore'),
   r('instructor', 'put', '/api/classes/:id/self-enrollment'), r('instructor', 'post', '/api/classes/:id/self-enrollment/link'),
@@ -67,7 +66,7 @@ const ROUTES = [
   r('instructor', 'get', '/api/attendance/sessions/:id/records'), r('instructor', 'put', '/api/attendance/sessions/:id/records'),
   r('instructor', 'get', '/api/attendance/:id'),
 
-  ...ASSESSMENTS.flatMap((m) => [
+  ...ASSESSMENT_MOUNTS.flatMap((m) => [
     r('instructor', 'get', `/api/${m}`), r('instructor', 'post', `/api/${m}`),
     r('instructor', 'get', `/api/${m}/:id`), r('instructor', 'put', `/api/${m}/:id`), r('instructor', 'delete', `/api/${m}/:id`),
     r('instructor', 'get', `/api/${m}/:id/scores`), r('instructor', 'put', `/api/${m}/:id/scores`),
@@ -98,7 +97,7 @@ const MOUNTS = {
   'health.routes.js': ['/api/health'], 'auth.routes.js': ['/api/auth'], 'internal.routes.js': ['/api/internal'],
   'public.routes.js': ['/api/public'], 'admin.routes.js': ['/api/admin'], 'gradingConfig.routes.js': ['/api/grading/configuration'],
   'class.routes.js': ['/api/classes'], 'student.routes.js': ['/api/students'], 'attendance.routes.js': ['/api/attendance'],
-  'assessment.routes.js': ASSESSMENTS.map((m) => `/api/${m}`), 'grading.routes.js': ['/api/grading'], 'dashboard.routes.js': ['/api/dashboard'], 'assistant.routes.js': ['/api/assistant'],
+  'assessment.routes.js': ASSESSMENT_MOUNTS.map((m) => `/api/${m}`), 'grading.routes.js': ['/api/grading'], 'dashboard.routes.js': ['/api/dashboard'], 'assistant.routes.js': ['/api/assistant'],
 };
 
 function registeredRoutes() {
@@ -176,16 +175,6 @@ describe('authorization matrix: roles', () => {
     expect([401, 403]).not.toContain((await call(method, route, tokens.student)).status);
   });
 
-  it('a non-admin cannot publish grading criteria, even with a valid change', async () => {
-    const change = { periodWeights: { MIDTERM: 50, FINALS: 50 }, notes: 'not allowed' };
-    for (const token of [tokens.instructor, tokens.student]) {
-      const res = await request(app).post('/api/grading/configuration').set('Authorization', `Bearer ${token}`).send(change);
-      expect(res.status).toBe(403);
-    }
-    expect((await request(app).post('/api/grading/configuration').send(change)).status).toBe(401);
-    expect(await GradingConfiguration.countDocuments({ version: { $gt: 1 } })).toBe(0);
-  });
-
   it('the cron endpoint accepts only its secret, never a user token', async () => {
     expect((await request(app).get('/api/internal/sweep')).status).toBe(401);
     for (const token of Object.values(tokens)) {
@@ -244,6 +233,10 @@ describe('authorization matrix: cross-instructor isolation', () => {
         ['get', `/api/${m}/${items[m].id}/scores`],
         ['put', `/api/${m}/${items[m].id}/scores`, { revision: 0, scores: [{ studentId: student.id, score: 1 }] }],
       ]),
+
+      ['get', `/api/grading/configuration?${c}`], ['delete', `/api/grading/configuration?${c}`],
+      ['put', '/api/grading/configuration', { classId: cls.id, periodWeights: { MIDTERM: 50, FINALS: 50 }, periods: { MIDTERM: { components: [] }, FINALS: { components: [] } } }],
+      ['get', `/api/components/CUSTOM_PROJECTS?${c}`], ['post', '/api/components/CUSTOM_PROJECTS', newItem],
 
       ['post', '/api/grading/recalculate', { classId: cls.id }],
       ...['midterm', 'finals', 'overall'].flatMap((p) => [

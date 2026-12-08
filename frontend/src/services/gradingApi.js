@@ -8,11 +8,10 @@ export const getStudentGrade = (period, classId, studentId) => apiClient.get(`/g
 export const getStudentGradesAcrossClasses = (studentId) => apiClient.get(`/grading/student/${studentId}`).then(data);
 export const recalculateClass = (classId) => apiClient.post('/grading/recalculate', { classId }).then(data);
 export const recalculateStudent = (classId, studentId) => apiClient.post('/grading/recalculate', { classId, studentId }).then(data);
-export const getConfiguration = () => apiClient.get('/grading/configuration').then(data);
-export const getConfigurationVersions = () => apiClient.get('/grading/configuration/versions').then(data);
-export const saveConfiguration = (changes) => apiClient.post('/grading/configuration', changes, { timeout: 120000 }).then(data);
-// An instructor's own weights (only while the administrator allows them): { inUse, periodWeights?, componentWeights? }.
-export const saveOwnCriteria = (changes) => apiClient.put('/grading/configuration/mine', changes).then(data);
+// Grading criteria of one class (its instructor manages them): period weights and the components of each period.
+export const getClassCriteria = (classId) => apiClient.get('/grading/configuration', { params: { classId } }).then(data);
+export const saveClassCriteria = (classId, { periodWeights, periods, combined }) => apiClient.put('/grading/configuration', { classId, periodWeights, periods, combined: combined === true }, { timeout: 120000 }).then(data);
+export const resetClassCriteria = (classId) => apiClient.delete('/grading/configuration', { params: { classId }, timeout: 120000 }).then(data);
 
 // Sharing one student's grading sheet with that student (private link, optional time limit).
 export const getGradeShare = (classId, studentId) => apiClient.get(`/grading/share/${studentId}`, { params: { classId } }).then(data);

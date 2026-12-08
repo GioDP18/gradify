@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gradify Portal Helper</title>
+    <style>
+      body { width: 320px; margin: 0; padding: 14px; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1f2933; }
+      h1 { font-size: 15px; margin: 0 0 8px; color: #7a1212; }
+      p { margin: 0 0 8px; }
+      .muted { color: #5b6672; font-size: 13px; }
+      .card { border: 1px solid #d5dbe1; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+      .card strong { display: block; }
+      button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #c3cad2; background: #fff; cursor: pointer; }
+      button.primary { background: #7a1212; border-color: #7a1212; color: #fff; width: 100%; margin-bottom: 8px; }
+      button:disabled { opacity: .55; cursor: default; }
+      button.link { border: 0; padding: 0; color: #7a1212; text-decoration: underline; background: none; font-size: 13px; }
+      #problem { color: #a12020; }
+    </style>
+  </head>
+  <body>
+    <h1>Gradify Portal Helper</h1>
+    <div id="summary"></div>
+    <button id="fill" class="primary" type="button" hidden>Fill grades on this page</button>
+    <p id="problem" role="alert" hidden></p>
+    <p class="muted">The helper only types the grades. You check them and save or submit on the page yourself.</p>
+    <button id="forget" class="link" type="button" hidden>Forget these grades</button>
+    <script src="popup.js"></script>
+  </body>
+</html>

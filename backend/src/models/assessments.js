@@ -7,9 +7,11 @@ import { GRADING_PERIODS } from './constants.js';
  */
 export const ASSESSMENT_STATUSES = Object.freeze({ DRAFT: 'DRAFT', PUBLISHED: 'PUBLISHED' });
 
-function assessmentSchema(collection) {
+function assessmentSchema(collection, { withComponent = false } = {}) {
   const schema = new mongoose.Schema(
     {
+      // Only for items of a component the instructor added: which component of the class they belong to.
+      ...(withComponent ? { component: { type: String, required: true, immutable: true } } : {}),
       class: { type: mongoose.Schema.Types.ObjectId, ref: 'Class', required: true, immutable: true },
       title: { type: String, required: true, trim: true, maxlength: 150 },
       description: { type: String, trim: true, maxlength: 1000, default: null },
@@ -28,7 +30,7 @@ function assessmentSchema(collection) {
     },
     { timestamps: true, collection, versionKey: false },
   );
-  schema.index({ class: 1, period: 1, deletedAt: 1, date: -1 });
+  schema.index(withComponent ? { class: 1, component: 1, period: 1, deletedAt: 1, date: -1 } : { class: 1, period: 1, deletedAt: 1, date: -1 });
   return schema;
 }
 
@@ -52,8 +54,8 @@ function scoreSchema(collection, refField, refModel) {
   return schema;
 }
 
-function define({ model, collection, scoreModel, scoreCollection, refField }) {
-  const Assessment = mongoose.models[model] ?? mongoose.model(model, assessmentSchema(collection));
+function define({ model, collection, scoreModel, scoreCollection, refField, withComponent = false }) {
+  const Assessment = mongoose.models[model] ?? mongoose.model(model, assessmentSchema(collection, { withComponent }));
   const Score = mongoose.models[scoreModel] ?? mongoose.model(scoreModel, scoreSchema(scoreCollection, refField, model));
   return { Assessment, Score };
 }
@@ -66,6 +68,11 @@ export const { Assessment: PerformanceActivity, Score: ActivityScore } = define(
 });
 export const { Assessment: Examination, Score: ExaminationScore } = define({
   model: 'Examination', collection: 'examinations', scoreModel: 'ExaminationScore', scoreCollection: 'examinationScores', refField: 'examination',
+});
+
+/** Items of the components an instructor adds to a class's grading criteria (any name; scored like a quiz). */
+export const { Assessment: ComponentItem, Score: ComponentItemScore } = define({
+  model: 'ComponentItem', collection: 'componentItems', scoreModel: 'ComponentItemScore', scoreCollection: 'componentItemScores', refField: 'item', withComponent: true,
 });
 
 /** Registry used by the shared service/routes and by the grading engine. */
@@ -83,3 +90,14 @@ export const ASSESSMENT_TYPES = Object.freeze({
     singular: 'Examination', auditPrefix: 'EXAMINATION', collection: 'examinations', componentSource: 'examinations',
   },
 });
+
+/** Keys of the components an instructor adds (the built-in ones are ATTENDANCE, WRITTEN, PERFORMANCE, EXAM). */
+export const CUSTOM_COMPONENT_KEY = /^CUSTOM_[A-Z]{6,20}$/;
+
+/** The assessment type for one added component: same rules as the others, kept apart by `componentKey`. */
+export function customAssessmentType(componentKey) {
+  return {
+    key: `custom:${componentKey}`, componentKey, Assessment: ComponentItem, Score: ComponentItemScore, refField: 'item',
+    singular: 'Item', auditPrefix: 'COMPONENT_ITEM', collection: 'componentItems', componentSource: 'custom',
+  };
+}

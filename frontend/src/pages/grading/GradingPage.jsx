@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Calculator, Download, Printer, RefreshCw, School, Settings2, Share2, TriangleAlert } from 'lucide-react';
+import { Calculator, Download, Keyboard, Printer, RefreshCw, School, Settings2, Share2, TriangleAlert } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useClassContext, formatClassLabel, formatTerm } from '../../context/ClassContext';
 import { useClassGrades, useRecalculateClass } from '../../hooks/useGrading';
@@ -17,6 +17,7 @@ import GradeChip from '../../components/grading/GradeChip';
 import { CHART, bucketFill } from '../../config/chartTheme';
 import PrintHeader from '../../components/grading/PrintHeader';
 import BulkShareDialog from '../../components/grading/BulkShareDialog';
+import PortalFillDialog from '../../components/grading/PortalFillDialog';
 import { formatPercentFixed } from '../../utils/format';
 import Segmented from '../../components/common/Segmented';
 
@@ -76,6 +77,8 @@ export default function GradingPage() {
   // Students ticked on the sheet, to share their grading sheets with them in one go.
   const [selected, setSelected] = useState(() => new Set());
   const [sharing, setSharing] = useState(false);
+  // Sending the sheet's grades to the browser helper that types them into the portal.
+  const [filling, setFilling] = useState(false);
   const classId = activeClass?.id;
   useEffect(() => setSelected(new Set()), [classId]);
 
@@ -156,8 +159,11 @@ export default function GradingPage() {
     : isOverall
       ? ['MIDTERM', 'FINALS'].map((p) => ({
           key: p,
-          header: <>{p === 'MIDTERM' ? 'Midterm' : 'Finals'}<span className="evsu-th-sub">{config.periodWeights[p]}%</span></>,
-          label: `${p === 'MIDTERM' ? 'Midterm' : 'Finals'} (${config.periodWeights[p]}%)`,
+          // Computed as one: Finals is the whole term and is the final grade; Midterm is shown for reference.
+          header: config.combined
+            ? <>{p === 'MIDTERM' ? 'Midterm' : 'Whole term'}<span className="evsu-th-sub">{p === 'MIDTERM' ? 'for reference' : 'all scores'}</span></>
+            : <>{p === 'MIDTERM' ? 'Midterm' : 'Finals'}<span className="evsu-th-sub">{config.periodWeights[p]}%</span></>,
+          label: config.combined ? (p === 'MIDTERM' ? 'Midterm (for reference)' : 'Whole term') : `${p === 'MIDTERM' ? 'Midterm' : 'Finals'} (${config.periodWeights[p]}%)`,
           className: 'text-end text-nowrap',
           render: (r) =>
             r.current && r.periodResults?.[p] ? (
@@ -244,18 +250,27 @@ export default function GradingPage() {
           <button type="button" className="btn btn-light d-inline-flex align-items-center gap-2" onClick={() => window.print()} disabled={!data}>
             <Printer size={16} aria-hidden="true" /> Print
           </button>
-          <Link to="/settings/grading" className="btn btn-outline-primary d-inline-flex align-items-center gap-2">
+          <button type="button" className="btn btn-light d-inline-flex align-items-center gap-2" onClick={() => setFilling(true)} disabled={!data || data.rows.length === 0 || loading}
+            title="Type these grades into the portal's grade boxes automatically">
+            <Keyboard size={16} aria-hidden="true" /> Fill in the portal
+          </button>
+          <Link to={activeClass ? `/settings/grading?classId=${activeClass.id}` : '/settings/grading'} className="btn btn-outline-primary d-inline-flex align-items-center gap-2">
             <Settings2 size={16} aria-hidden="true" /> Grading criteria
           </Link>
         </div>
       </div>
 
+      <PortalFillDialog open={filling} onClose={() => setFilling(false)} rows={data?.rows ?? []} classLabel={activeClass ? formatClassLabel(activeClass) : ''}
+        period={period} periodLabel={GRADING_TABS.find((t) => t.value === period).label} />
+
       {config && (
         <p className="small text-muted-evsu">
           {isOverall
-            ? <>Final grade = Midterm × {config.periodWeights.MIDTERM}% + Finals × {config.periodWeights.FINALS}%, converted to the 1.0–5.0 scale.</>
-            : <>Each column shows its {config.criteria === 'OWN' ? 'weight' : 'official weight'}; the grade is their weighted sum, converted to the 1.0–5.0 scale.</>}{' '}
-          {config.criteria === 'OWN' ? 'Graded with your own weights.' : `Criteria version ${config.version}.`} {activeClass && <span className="no-print">Class {formatClassLabel(activeClass)}.</span>}
+            ? config.combined
+              ? <>Final grade = all Midterm and Finals scores computed as one (no period weights), converted to the 1.0–5.0 scale.</>
+              : <>Final grade = Midterm × {config.periodWeights.MIDTERM}% + Finals × {config.periodWeights.FINALS}%, converted to the 1.0–5.0 scale.</>
+            : <>{config.combined && period === 'finals' && <>Computed as one: these columns cover the Midterm and Finals records together, and this is the final grade. </>}Each column shows its {config.criteria === 'CLASS' ? 'weight' : 'official weight'}; the grade is their weighted sum, converted to the 1.0–5.0 scale.</>}{' '}
+          {config.criteria === 'CLASS' ? 'Graded with this class’s own criteria.' : 'Graded with the official EVSU criteria.'} {activeClass && <span className="no-print">Class {formatClassLabel(activeClass)}.</span>}
         </p>
       )}
 

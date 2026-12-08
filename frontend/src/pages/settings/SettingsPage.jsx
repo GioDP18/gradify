@@ -4,8 +4,7 @@ import { Bot, ChevronRight, School, SlidersHorizontal, UserRound } from 'lucide-
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../components/common/Toast';
 import * as authApi from '../../services/authApi';
-import * as adminApi from '../../services/adminApi';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import './settings.css';
 
 /** On/off switch that saves at once. */
@@ -41,13 +40,13 @@ function LinkRow({ to, icon: Icon, title, description }) {
 
 /**
  * The other settings pages, per role. The administrator's sidebar already links to Instructor
- * accounts and Grading criteria, so they are not repeated here.
+ * accounts, so it is not repeated here; grading criteria belong to instructors.
  */
 function sectionsFor(role) {
   const profile = { to: '/settings/profile', icon: UserRound, title: 'My profile', description: 'Your name, email, username, password, and profile photo.' };
   return role === 'ADMIN'
     ? [profile]
-    : [{ to: '/settings/grading', icon: SlidersHorizontal, title: 'Grading criteria', description: 'The weights your classes are graded with, and their version history.' }, profile];
+    : [{ to: '/settings/grading', icon: SlidersHorizontal, title: 'Grading criteria', description: 'The weights and components each of your classes is graded with.' }, profile];
 }
 
 export default function SettingsPage() {
@@ -86,29 +85,6 @@ export default function SettingsPage() {
 
   const isAdmin = user?.role === 'ADMIN';
 
-  // The administrator's system settings (instructors never ask for them).
-  const SYSTEM_KEY = ['admin', 'settings'];
-  const system = useQuery({ queryKey: SYSTEM_KEY, queryFn: adminApi.getSettings, enabled: isAdmin });
-  const instructorCriteria = system.data?.instructorCriteria ?? false;
-  const setInstructorCriteria = async (on) => {
-    setSaving(true);
-    queryClient.setQueryData(SYSTEM_KEY, { ...system.data, instructorCriteria: on });
-    try {
-      const result = await adminApi.updateSettings({ instructorCriteria: on });
-      queryClient.setQueryData(SYSTEM_KEY, { instructorCriteria: result.instructorCriteria });
-      queryClient.invalidateQueries({ queryKey: ['grading'] });
-      const using = result.instructorsUsingOwn;
-      toast.success(on
-        ? 'Instructors can now use their own grading criteria.'
-        : `Every class now uses the shared grading criteria.${using ? ` ${using} instructor${using === 1 ? '' : 's'} had their own weights in use; those are kept.` : ''}`);
-    } catch (error) {
-      queryClient.setQueryData(SYSTEM_KEY, { ...system.data, instructorCriteria: !on });
-      toast.error(error.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <div className="evsu-settings">
       {!isAdmin && (
@@ -126,38 +102,11 @@ export default function SettingsPage() {
           disabled={saving}
           onChange={setWorkingClass}
           description={workingClass ? (
-            <>On: you pick one class with <strong>Work in this class</strong> on the Classes page (or the dashboard filter), and Students, Attendance, Written Quizzes, Performance Activities, Examinations, and Grading all show that class.</>
+            <>On: you pick one class with <strong>Work in this class</strong> on the Classes page (or the dashboard filter), and Students, Attendance, the Assessments pages, and Grading all show that class; their <strong>Class</strong> selector is locked on it. The Assessments menu lists that class&rsquo;s grading components.</>
           ) : (
-            <>Off: each of those pages has its own <strong>Class</strong> selector and remembers its own choice, so for example Attendance and Grading can show different classes.</>
+            <>Off: each of those pages has its own <strong>Class</strong> selector and remembers its own choice, so for example Attendance and Grading can show different classes. The Assessments menu lists the grading components of all your classes, and each of its pages offers only the classes that use that component.</>
           )}
         />
-      </section>
-      )}
-
-      {isAdmin && (
-      <section className="evsu-card p-4 p-md-5" aria-labelledby="settings-grading">
-        <div className="evsu-settings__head">
-          <span className="evsu-setting__icon" aria-hidden="true"><SlidersHorizontal size={18} /></span>
-          <div>
-            <h2 id="settings-grading" className="h5 mb-1">Grading</h2>
-            <p className="small text-muted-evsu mb-0">Who decides the weights classes are graded with.</p>
-          </div>
-        </div>
-        {system.error ? (
-          <p className="small text-danger mb-0" role="alert">This setting could not be loaded. <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={() => system.refetch()}>Try again</button></p>
-        ) : (
-        <SettingSwitch
-          label="Let instructors use their own grading criteria"
-          checked={instructorCriteria}
-          disabled={saving || system.isPending}
-          onChange={setInstructorCriteria}
-          description={instructorCriteria ? (
-            <>On: each instructor can set their own weights in <strong>Grading criteria</strong> and grade their classes with them. Instructors who do not are graded with the shared criteria. Only the weights can differ; the grade conversion and the INC rule stay the same for everyone.</>
-          ) : (
-            <>Off: every class is graded with the shared criteria you set in <strong>Grading criteria</strong>. Weights that instructors saved earlier are kept and apply again if you turn this back on.</>
-          )}
-        />
-        )}
       </section>
       )}
 

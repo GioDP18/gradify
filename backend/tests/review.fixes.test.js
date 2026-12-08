@@ -174,8 +174,7 @@ describe('#6 / #7 / dates: malformed input is a 4xx, never a 500', () => {
   });
 
   it('rejects malformed grading configuration components', async () => {
-    const admin = await adminSession(app);
-    const res = await admin.post('/api/grading/configuration', { periods: { MIDTERM: { components: [null] }, FINALS: { components: [] } } });
+    const res = await me.put('/api/grading/configuration', { classId: cls.id, periodWeights: { MIDTERM: 40, FINALS: 60 }, periods: { MIDTERM: { components: [null] }, FINALS: { components: [] } } });
     expect(res.status).toBe(422);
   });
 
@@ -187,11 +186,10 @@ describe('#6 / #7 / dates: malformed input is a 4xx, never a 500', () => {
 
 describe('#8 CSV headers are formula-safe', () => {
   it('escapes instructor-defined component labels in export headers', async () => {
-    const config = (await me.get('/api/grading/configuration')).body.data;
+    const config = (await me.get(`/api/grading/configuration?classId=${cls.id}`)).body.data;
     const periods = JSON.parse(JSON.stringify(config.periods));
     periods.MIDTERM.components[1].label = '=HYPERLINK("x")';
-    const admin = await adminSession(app);
-    expect((await admin.post('/api/grading/configuration', { periods })).status).toBe(201);
+    expect((await me.put('/api/grading/configuration', { classId: cls.id, periodWeights: config.periodWeights, periods })).status).toBe(200);
     const res = await me.get(`/api/grading/midterm/export?classId=${cls.id}`);
     expect(res.text).toContain(`"'=HYPERLINK(""x"") % (30%)"`);
     expect(res.text).not.toMatch(/,=HYPERLINK/);

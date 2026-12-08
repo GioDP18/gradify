@@ -8,7 +8,9 @@ import { Class } from '../../models/Class.js';
 import { Enrollment } from '../../models/Enrollment.js';
 import { Student } from '../../models/Student.js';
 import { AttendanceRecord } from '../../models/AttendanceRecord.js';
-import { ASSESSMENT_TYPES, ASSESSMENT_STATUSES } from '../../models/assessments.js';
+import { AttendanceSession } from '../../models/AttendanceSession.js';
+import { ASSESSMENT_TYPES, ASSESSMENT_STATUSES, customAssessmentType } from '../../models/assessments.js';
+import { ClassCriteria } from '../../models/ClassCriteria.js';
 import { COMPONENT_SOURCES } from './grading.defaults.js';
 
 const { ObjectId } = mongoose.Types;
@@ -41,7 +43,9 @@ export async function markStale({ classId, periods, studentIds }, { session } = 
   if (!studentIds?.length) return;
   const cls = await getClass(classId, { session });
   if (!cls) return;
-  const targets = [...new Set([...(periods ?? []), 'OVERALL'])];
+  // In a class that computes all scores as one, a Midterm change also changes the Finals result.
+  const combined = await ClassCriteria.exists({ class: cls._id, combined: true }).session(session ?? null);
+  const targets = [...new Set([...(periods ?? []), ...(combined ? ['FINALS'] : []), 'OVERALL'])];
   const ops = [];
   for (const studentId of studentIds) {
     for (const period of targets) {
@@ -91,8 +95,10 @@ export async function markFailed(classId, studentIds, message) {
 /**
  * Loads every source a period grade depends on, for many students at once.
  * Returns Map(studentId → { [componentKey]: input }) following the configuration's components.
+ * `period` may be a list of periods: their records are then read together, as one.
  */
-export async function loadPeriodInputs(cls, period, studentIds, periodConfig) {
+export async function loadPeriodInputs(cls, periods, studentIds, periodConfig) {
+  const period = Array.isArray(periods) ? { $in: periods } : periods;
   const ids = studentIds.map(toId);
   const inputs = new Map(studentIds.map((id) => [String(id), {}]));
 
@@ -111,9 +117,10 @@ export async function loadPeriodInputs(cls, period, studentIds, periodConfig) {
       continue;
     }
 
-    const type = SOURCE_TO_TYPE[component.source];
+    const custom = component.source === COMPONENT_SOURCES.CUSTOM;
+    const type = custom ? customAssessmentType(component.key) : SOURCE_TO_TYPE[component.source];
     if (!type) throw new Error(`Unknown component source ${component.source}`);
-    const items = await type.Assessment.find({ class: cls._id, period, status: ASSESSMENT_STATUSES.PUBLISHED, deletedAt: null })
+    const items = await type.Assessment.find({ class: cls._id, period, status: ASSESSMENT_STATUSES.PUBLISHED, deletedAt: null, ...(custom ? { component: component.key } : {}) })
       .sort({ date: 1, createdAt: 1 })
       .lean();
     const scores = await type.Score.find({ [type.refField]: { $in: items.map((i) => i._id) }, student: { $in: ids } }).lean();
@@ -128,6 +135,20 @@ export async function loadPeriodInputs(cls, period, studentIds, periodConfig) {
     }
   }
   return inputs;
+}
+
+/** How many records (attendance sessions, or items that were not deleted) each component has in one period of a class: { [key]: n }. */
+export async function countComponentRecords(cls, period, components) {
+  const counts = {};
+  for (const component of components) {
+    if (component.source === COMPONENT_SOURCES.ATTENDANCE) counts[component.key] = await AttendanceSession.countDocuments({ class: cls._id, period });
+    else {
+      const custom = component.source === COMPONENT_SOURCES.CUSTOM;
+      const type = custom ? customAssessmentType(component.key) : SOURCE_TO_TYPE[component.source];
+      counts[component.key] = type ? await type.Assessment.countDocuments({ class: cls._id, period, deletedAt: null, ...(custom ? { component: component.key } : {}) }) : 0;
+    }
+  }
+  return counts;
 }
 
 export async function findLapsedStudentIds(classId, studentIds) {

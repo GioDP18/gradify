@@ -75,10 +75,21 @@ describe('app layout', () => {
   it('shows the class filter only on the dashboard; class pages say which class they work in', async () => {
     const { router } = renderApp('/attendance');
     const note = await screen.findByRole('note', { name: 'Working class' });
-    expect(note).toHaveTextContent('Working in');
-    expect(note).toHaveTextContent('IT 101 · BSIT-1A');
+    // The Class selector is there but locked on the working class, with a note saying why.
+    const select = within(note).getByLabelText('Class');
+    expect(select).toBeDisabled();
+    expect(select).toHaveValue('c1');
+    expect(select).toHaveTextContent('IT 101 · BSIT-1A');
+    expect(note).toHaveTextContent('This page follows your working class');
+    expect(within(note).getByRole('link', { name: 'Use a working class' })).toHaveAttribute('href', '/settings');
     expect(within(note).getByRole('link', { name: 'Switch class' })).toHaveAttribute('href', '/classes');
     expect(screen.queryByLabelText('Active class')).not.toBeInTheDocument();
+
+    // Students and the Assessments pages lock it the same way.
+    for (const path of ['/students', '/quizzes']) {
+      await router.navigate(path);
+      await waitFor(() => expect(screen.getByLabelText('Class')).toBeDisabled());
+    }
 
     await router.navigate('/classes');
     await screen.findByRole('heading', { name: 'Classes', level: 1 });

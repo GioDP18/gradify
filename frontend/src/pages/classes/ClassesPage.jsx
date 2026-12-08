@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { Archive, ArchiveRestore, Check, Pencil, Plus, QrCode, School } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, FileUp, Pencil, Plus, QrCode, School } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import * as classesApi from '../../services/classesApi';
+import ImportClassModal from '../../components/classes/ImportClassModal';
 import RefreshButton from '../../components/common/RefreshButton';
 import useRefresh from '../../hooks/useRefresh';
 import { useClassContext, formatTerm } from '../../context/ClassContext';
@@ -12,6 +15,7 @@ import ActionButton from '../../components/common/ActionButton';
 import StatusBadge from '../../components/common/StatusBadge';
 import { EmptyState, ErrorState, SkeletonCards } from '../../components/common/States';
 import Segmented from '../../components/common/Segmented';
+import { scheduleLines } from '../../utils/classSchedule';
 
 const FILTERS = [
   { value: 'ACTIVE', label: 'Active' },
@@ -26,6 +30,8 @@ export default function ClassesPage() {
   const refresh = useRefresh([['classes']]);
   const [filter, setFilter] = useState('ACTIVE');
   const [editing, setEditing] = useState(null); // null = closed, {} = new, class = edit
+  const [importing, setImporting] = useState(false); // the "Import a class list" dialog
+  const queryClient = useQueryClient();
   const [qrFor, setQrFor] = useState(null); // class id whose QR enrollment dialog is open
   const [confirmArchive, setConfirmArchive] = useState(null);
 
@@ -75,7 +81,10 @@ export default function ClassesPage() {
         <div>
           <p className="text-muted-evsu mb-0">Each class is one subject and section in a school term.</p>
         </div>
-        <div className="d-flex gap-2">
+        <div className="d-flex flex-wrap gap-2">
+          <button type="button" className="btn btn-outline-primary d-inline-flex align-items-center gap-2" onClick={() => setImporting(true)}>
+            <FileUp size={18} aria-hidden="true" /> Import class list
+          </button>
           <button type="button" className="btn btn-primary d-inline-flex align-items-center gap-2" onClick={() => setEditing({})}>
             <Plus size={18} aria-hidden="true" /> New class
           </button>
@@ -127,6 +136,16 @@ export default function ClassesPage() {
                   <span className="fw-semibold">{cls.section}</span>
                   <span className="text-muted-evsu d-block">{formatTerm(cls)}</span>
                 </p>
+                {scheduleLines(cls).length > 0 && (
+                  <dl className="small mb-3">
+                    {scheduleLines(cls).map((line) => (
+                      <div key={line.title} className="d-flex gap-2">
+                        <dt className="fw-semibold text-muted-evsu" style={{ minWidth: '5.5rem' }}>{line.title}</dt>
+                        <dd className="mb-0">{line.text}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 <p className="small text-muted-evsu mb-3">
                   Term ends {formatDate(cls.termEndDate)}
                   {cls.selfEnrollment?.open && cls.status === 'ACTIVE' && <span className="evsu-status evsu-status--ok ms-2">QR enrollment open</span>}
@@ -164,6 +183,20 @@ export default function ClassesPage() {
         </ul>
       )}
 
+      <ImportClassModal
+        open={importing}
+        onClose={() => setImporting(false)}
+        onImport={(data) => classesApi.importClass(data)}
+        onDone={(result) => {
+          setImporting(false);
+          // The new class and its students show up everywhere they are listed.
+          queryClient.invalidateQueries({ queryKey: ['classes'] });
+          queryClient.invalidateQueries({ queryKey: ['students'] });
+          queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+          const total = result.created + result.enrolledExisting;
+          toast.success(`${result.class.subjectCode} · ${result.class.section} created with ${total} student${total === 1 ? '' : 's'}.${result.skipped ? ` ${result.skipped} skipped.` : ''}`);
+        }}
+      />
       <ClassFormModal
         open={editing !== null}
         initialClass={editing?.id ? editing : null}

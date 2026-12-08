@@ -14,6 +14,8 @@ export const COMPONENT_SOURCES = Object.freeze({
   WRITTEN: 'writtenQuizzes',
   PERFORMANCE: 'performanceActivities',
   EXAM: 'examinations',
+  // A component the instructor added to a class: its items are in componentItems, told apart by the component's key.
+  CUSTOM: 'custom',
 });
 
 /** Percent → numeric grade table (D15–D17): rounded whole percent looked up in these bands. */

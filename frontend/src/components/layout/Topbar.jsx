@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, LogOut, Menu, UserRoundCog } from 'lucide-re
 import ActionButton from '../common/ActionButton';
 import { useAuth } from '../../context/AuthContext';
 import ClassSwitcher from './ClassSwitcher';
+import { useClassContext } from '../../context/ClassContext';
 import Avatar from '../common/Avatar';
 
 function AccountMenu({ onLogout }) {
@@ -60,8 +61,11 @@ function AccountMenu({ onLogout }) {
 
 export default function Topbar({ sidebarId, sidebarOpen, onToggleSidebar, onLogout }) {
   const matches = useMatches();
+  const { classes } = useClassContext();
+  // A title or crumb can be a function of the address (the page of a component an instructor named).
+  const text = (value, match) => (typeof value === 'function' ? value({ params: match.params, classes }) : value);
   const current = [...matches].reverse().find((match) => match.handle?.title);
-  const title = current?.handle.title ?? 'Gradify';
+  const title = current ? text(current.handle.title, current) : 'Gradify';
   const crumbs = matches.filter((match) => match.handle?.crumb);
 
   return (
@@ -85,9 +89,9 @@ export default function Topbar({ sidebarId, sidebarOpen, onToggleSidebar, onLogo
               <li key={match.id}>
                 <ChevronRight size={12} aria-hidden="true" />
                 {index === crumbs.length - 1 ? (
-                  <span aria-current="page">{match.handle.crumb}</span>
+                  <span aria-current="page">{text(match.handle.crumb, match)}</span>
                 ) : (
-                  <Link to={match.pathname}>{match.handle.crumb}</Link>
+                  <Link to={match.pathname}>{text(match.handle.crumb, match)}</Link>
                 )}
               </li>
             ))}

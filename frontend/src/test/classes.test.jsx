@@ -68,11 +68,15 @@ describe('classes page', () => {
     renderApp('/classes');
     await userEvent.click(await screen.findByRole('button', { name: /New class/ }));
     const q = await fillClassForm();
+    // The schedule is optional: only the laboratory is filled in here.
+    await userEvent.type(q.getByLabelText('Laboratory day'), 'WED');
+    await userEvent.type(q.getByLabelText('Laboratory room'), 'CLab 1');
     await userEvent.click(q.getByRole('button', { name: 'Create class' }));
 
     await waitFor(() => expect(classesApi.createClass).toHaveBeenCalled());
     expect(vi.mocked(classesApi.createClass).mock.calls[0][0]).toMatchObject({
       subjectCode: 'IT 101', section: 'BSIT-1A', semester: 'FIRST', termEndDate: '2026-12-18',
+      lecTime: null, lecDay: null, lecRoom: null, lecBuilding: null, labTime: null, labDay: 'WED', labRoom: 'CLab 1', labBuilding: null,
     });
     expect(await screen.findByText('IT 101 · BSIT-1A created.')).toBeInTheDocument();
     expect(await screen.findByText('Introduction to Computing')).toBeInTheDocument();
@@ -117,5 +121,18 @@ describe('classes page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Archive IT 101 BSIT-1A' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive class' }));
     await waitFor(() => expect(classesApi.archiveClass).toHaveBeenCalledWith('c1'));
+  });
+});
+
+describe('class schedule on the class card', () => {
+  it('shows the lecture and laboratory schedule when the class has one', async () => {
+    vi.mocked(classesApi.listClasses).mockResolvedValue([
+      { ...sampleClass, lecTime: '2:00-4:00', lecDay: 'SAT', lecRoom: null, lecBuilding: null, labTime: '2:00-5:00', labDay: 'WED', labRoom: 'CLab 1', labBuilding: 'CC IT' },
+    ]);
+    renderApp('/classes');
+    expect(await screen.findByText('SAT 2:00-4:00')).toBeInTheDocument();
+    expect(screen.getByText('WED 2:00-5:00 · CLab 1, CC IT')).toBeInTheDocument();
+    expect(screen.getByText('Lecture')).toBeInTheDocument();
+    expect(screen.getByText('Laboratory')).toBeInTheDocument();
   });
 });

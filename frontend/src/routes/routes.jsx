@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import SettingsLayout from '../pages/settings/SettingsLayout';
 import { ProtectedRoute, PublicOnlyRoute, RoleRoute } from './guards';
@@ -10,7 +10,7 @@ import LoginPage from '../pages/auth/LoginPage';
 import AuthShell from '../pages/auth/AuthShell';
 import ForgotPasswordPage from '../pages/auth/ForgotPasswordPage';
 import ResetPasswordPage from '../pages/auth/ResetPasswordPage';
-import { ASSESSMENT_TYPES } from '../config/assessmentTypes';
+import { ASSESSMENT_TYPES, componentLabel } from '../config/assessmentTypes';
 import NotFoundPage from '../pages/system/NotFoundPage';
 import { loadingProgress } from '../services/loadingProgress';
 import { RouteErrorPage } from '../components/common/ErrorBoundary';
@@ -44,6 +44,18 @@ const AssistantPage = lazyPage(() => import('../pages/assistant/AssistantPage'))
 const SystemStatusPage = lazyPage(() => import('../pages/system/SystemStatusPage'));
 
 /**
+/** The name the instructor gave a component, for the top bar. */
+const componentName = ({ params, classes }) => componentLabel(classes, params.componentKey) ?? 'Assessment';
+// Keyed by the component, so moving between two added components starts each page fresh.
+function CustomAssessmentList() {
+  const { componentKey } = useParams();
+  return <AssessmentListPage key={componentKey} typeKey="custom" />;
+}
+function CustomAssessmentScores() {
+  const { componentKey } = useParams();
+  return <AssessmentScoresPage key={componentKey} typeKey="custom" />;
+}
+
 /** "/": the dashboard for instructors; the administrator has no classes and starts at accounts. */
 function HomeRoute() {
   const { user } = useAuth();
@@ -128,7 +140,12 @@ export const routes = [
                     handle: { crumb: 'Settings' },
                     children: [
                       { index: true, element: <SettingsPage />, handle: { title: 'Settings' } },
-                      { path: 'grading', element: <GradingSettingsPage />, handle: { title: 'Grading criteria', crumb: 'Grading criteria' } },
+                      {
+                        // Each instructor manages the criteria of their own classes; the administrator has no part in it.
+                        path: 'grading',
+                        element: <RoleRoute roles={['INSTRUCTOR']} />,
+                        children: [{ index: true, element: <GradingSettingsPage />, handle: { title: 'Grading criteria', crumb: 'Grading criteria' } }],
+                      },
                       { path: 'profile', element: <ProfilePage />, handle: { title: 'My profile', crumb: 'My profile' } },
                       {
                         path: 'users',
@@ -174,12 +191,21 @@ export const routes = [
                       },
                       ...Object.values(ASSESSMENT_TYPES).map((type) => ({
                         path: type.path.slice(1),
-                        handle: { crumb: type.title, classPage: type.key },
+                        handle: { crumb: type.title, classPage: type.key, component: type.componentKey },
                         children: [
                           { index: true, element: <AssessmentListPage key={type.key} typeKey={type.key} />, handle: { title: type.title, classScoped: true } },
                           { path: ':id', element: <AssessmentScoresPage key={type.key} typeKey={type.key} />, handle: { title: `${type.Singular} scores`, crumb: 'Scores' } },
                         ],
                       })),
+                      // A component the instructor added to a class's grading criteria: the same two pages.
+                      {
+                        path: 'components/:componentKey',
+                        handle: { crumb: componentName, classPage: 'components' },
+                        children: [
+                          { index: true, element: <CustomAssessmentList />, handle: { title: componentName, classScoped: true } },
+                          { path: ':id', element: <CustomAssessmentScores />, handle: { title: 'Scores', crumb: 'Scores' } },
+                        ],
+                      },
                     ],
                   },
                 ],
