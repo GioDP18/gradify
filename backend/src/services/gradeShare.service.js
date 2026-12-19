@@ -16,7 +16,7 @@ import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { Class } from '../models/Class.js';
 import { Enrollment } from '../models/Enrollment.js';
-import { Student, formatFullName } from '../models/Student.js';
+import { Student, formatFullName, titleCaseName } from '../models/Student.js';
 import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
 import { recordAudit } from './audit.service.js';
@@ -112,7 +112,7 @@ export function buildShareEmail({ student, cls, instructorName, url, expiresAt, 
   const limit = expiresAt ? `This link works until ${formatExpiry(expiresAt)}.` : 'This link stays open until your instructor closes it.';
   const subject = `Your grading sheet for ${className}`;
   const text = [
-    `Hello ${student.firstName},`,
+    `Hello ${titleCaseName(student.firstName)},`,
     '',
     `${from} shared your grading sheet for ${className} (${cls.subjectTitle}), ${term}. ${shows}`,
     '',
@@ -132,7 +132,7 @@ export function buildShareEmail({ student, cls, instructorName, url, expiresAt, 
 <div style="font-size:22px;font-weight:700;color:#ffffff;margin-top:6px;">Your grading sheet</div>
 </td></tr>
 <tr><td style="padding:26px 28px 8px;font-size:15px;line-height:1.6;">
-<p style="margin:0 0 14px;">Hello ${escapeHtml(student.firstName)},</p>
+<p style="margin:0 0 14px;">Hello ${escapeHtml(titleCaseName(student.firstName))},</p>
 <p style="margin:0 0 18px;">${escapeHtml(from)} shared your grading sheet for this class. ${escapeHtml(shows)}</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fbf6ef;border:1px solid #eadfd2;border-radius:12px;"><tr><td style="padding:14px 16px;">
 <div style="font-size:17px;font-weight:700;color:#8a1218;">${escapeHtml(className)}</div>

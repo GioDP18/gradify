@@ -13,7 +13,7 @@ import StudentFormModal from '../../components/students/StudentFormModal';
 import DropEnrollmentDialog from '../../components/students/DropEnrollmentDialog';
 import { useAttendanceSummary } from '../../hooks/useAttendance';
 import { periodLabel } from '../../components/common/GradingPeriodSelector';
-import { formatPercent } from '../../utils/format';
+import { formatPercent, titleCaseName } from '../../utils/format';
 import { useStudentGradesAcrossClasses } from '../../hooks/useGrading';
 import GradeStatusBadge from '../../components/grading/GradeStatusBadge';
 import GradeChip from '../../components/grading/GradeChip';
@@ -205,9 +205,9 @@ export default function StudentDetailPage() {
           </div>
         </div>
         <dl className="evsu-details">
-          <div><dt>Last name</dt><dd>{student.lastName}</dd></div>
-          <div><dt>First name</dt><dd>{student.firstName}</dd></div>
-          <div><dt>Middle name</dt><dd>{student.middleName ?? '—'}</dd></div>
+          <div><dt>Last name</dt><dd>{titleCaseName(student.lastName)}</dd></div>
+          <div><dt>First name</dt><dd>{titleCaseName(student.firstName)}</dd></div>
+          <div><dt>Middle name</dt><dd>{titleCaseName(student.middleName) ?? '—'}</dd></div>
           <div><dt>Email</dt><dd>{student.email ?? '—'}</dd></div>
           <div><dt>Course</dt><dd>{student.course}</dd></div>
           <div><dt>Year level</dt><dd>Year {student.yearLevel}</dd></div>

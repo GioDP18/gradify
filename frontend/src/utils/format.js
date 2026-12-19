@@ -28,3 +28,20 @@ export function formatDateOnly(value, options = { weekday: 'short', month: 'shor
 export function todayDateOnly() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
+
+const ROMAN_SUFFIX = /^(II|III|IV|V|VI|VII|VIII|IX)$/;
+
+/**
+ * A name as it should be shown: "DELA CRUZ" → "Dela Cruz", "JUAN PAULO" → "Juan Paulo".
+ * Class lists arrive in capital letters. Only a name written all in capitals (or all in small
+ * letters) is changed: one typed with mixed case, such as "McArthur" or "de la Cruz", is kept
+ * exactly. Display only: the stored name is never changed.
+ */
+export function titleCaseName(name) {
+  if (typeof name !== 'string' || !name) return name;
+  if (name !== name.toLocaleUpperCase() && name !== name.toLocaleLowerCase()) return name;
+  return name
+    .split(/(\s+)/)
+    .map((word) => (ROMAN_SUFFIX.test(word.toUpperCase()) ? word.toUpperCase() : word.toLocaleLowerCase().replace(/(^|[-'’.(])(\p{L})/gu, (_, before, letter) => before + letter.toLocaleUpperCase())))
+    .join('');
+}
