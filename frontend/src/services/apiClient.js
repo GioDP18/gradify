@@ -14,13 +14,15 @@ const baseURL = import.meta.env.VITE_API_URL || '/api';
  * { success: false, error: { code, message, details, requestId } }
  */
 export class ApiClientError extends Error {
-  constructor({ status, code, message, details, requestId }) {
+  constructor({ status, code, message, details, requestId, unconfirmed = false }) {
     super(message);
     this.name = 'ApiClientError';
     this.status = status;
     this.code = code;
     this.details = details;
     this.requestId = requestId;
+    // True when a change was sent but no answer came back: it may or may not have been saved.
+    this.unconfirmed = unconfirmed;
   }
 }
 
@@ -44,12 +46,23 @@ const STATUS_MESSAGES = {
   504: 'This is taking too long. Try again.',
 };
 
+/**
+ * A change (anything but a read) whose answer never arrived. The server keeps working after the
+ * browser stops waiting, so the change may well have been saved: never tell the user it failed.
+ */
+const UNCONFIRMED_MESSAGE = 'Gradify could not confirm this in time. It may already be saved, so check before trying again.';
+const isChange = (error) => !['get', 'head', 'options'].includes(String(error?.config?.method ?? 'get').toLowerCase());
+
 /** Every failure becomes an ApiClientError whose `message` is safe to show to the user. */
 export function toApiClientError(error) {
   if (error instanceof ApiClientError) return error;
   if (error.response) {
     const { status, data } = error.response;
     const payload = data?.error ?? {};
+    // The host gave up waiting for the server (no message of ours): the change may have gone through.
+    if ((status === 504 || status === 408) && !payload.message && isChange(error)) {
+      return new ApiClientError({ status, code: 'TIMEOUT', message: UNCONFIRMED_MESSAGE, unconfirmed: true });
+    }
     return new ApiClientError({
       status,
       code: payload.code ?? 'HTTP_ERROR',
@@ -59,10 +72,12 @@ export function toApiClientError(error) {
     });
   }
   if (error.code === 'ECONNABORTED') {
-    return new ApiClientError({ status: 0, code: 'TIMEOUT', message: 'This is taking too long. Try again.' });
+    const change = isChange(error);
+    return new ApiClientError({ status: 0, code: 'TIMEOUT', message: change ? UNCONFIRMED_MESSAGE : 'This is taking too long. Try again.', unconfirmed: change });
   }
   if (error.request || error.code === 'ERR_NETWORK') {
-    return new ApiClientError({ status: 0, code: 'NETWORK_ERROR', message: 'No connection. Check your internet and try again.' });
+    // The connection dropped; a change may have reached the server before it did.
+    return new ApiClientError({ status: 0, code: 'NETWORK_ERROR', message: 'No connection. Check your internet and try again.', unconfirmed: isChange(error) });
   }
   // Not a network failure at all (a bug while preparing the request or reading the reply).
   return new ApiClientError({ status: 0, code: 'CLIENT_ERROR', message: GENERIC_MESSAGE });
@@ -71,7 +86,9 @@ export function toApiClientError(error) {
 const commonConfig = {
   baseURL,
   withCredentials: true, // sends the HttpOnly refresh-token cookie
-  timeout: 20000,
+  // Longer than the server is ever allowed to work on one request (60 s), so the browser does not
+  // give up on work that is still going to succeed. Slower jobs set their own, longer limit.
+  timeout: 75000,
   headers: { 'Content-Type': 'application/json' },
 };
 
