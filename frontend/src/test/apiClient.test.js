@@ -29,6 +29,18 @@ describe('toApiClientError', () => {
     expect(toApiClientError({ response: { status: 502, data: '<html>' } })).toMatchObject({ status: 502, code: 'HTTP_ERROR' });
   });
 
+  it('does not say a change failed when its answer never arrived: it may have been saved', () => {
+    const post = { config: { method: 'post' } };
+    const late = toApiClientError({ code: 'ECONNABORTED', ...post });
+    expect(late).toMatchObject({ code: 'TIMEOUT', unconfirmed: true });
+    expect(late.message).toMatch(/may already be saved/);
+    expect(toApiClientError({ ...post, response: { status: 504, data: '<html>' } })).toMatchObject({ unconfirmed: true, message: late.message });
+    expect(toApiClientError({ code: 'ERR_NETWORK', ...post })).toMatchObject({ code: 'NETWORK_ERROR', unconfirmed: true });
+    // Reading is safe to repeat, and a refusal from Gradify itself is a real answer.
+    expect(toApiClientError({ code: 'ECONNABORTED', config: { method: 'get' } })).toMatchObject({ unconfirmed: false, message: 'This is taking too long. Try again.' });
+    expect(toApiClientError({ ...post, response: { status: 409, data: { error: { code: 'CONFLICT', message: 'Already exists' } } } })).toMatchObject({ unconfirmed: false, message: 'Already exists' });
+  });
+
   it('never shows a status line, raw body, or exception text to the user', () => {
     expect(toApiClientError({ response: { status: 502, data: '<html>Bad Gateway</html>' } }).message).toBe('Gradify is unavailable right now. Try again shortly.');
     expect(toApiClientError({ response: { status: 500, data: new Blob(['{}']) } }).message).toBe('Something went wrong. Please try again.'); // a failed file download

@@ -1,7 +1,14 @@
-import { QueryClient } from '@tanstack/react-query';
+import { MutationCache, QueryClient } from '@tanstack/react-query';
 
 export function createQueryClient() {
-  return new QueryClient({
+  const client = new QueryClient({
+    // A change whose answer never arrived may still have been saved: reload what is on screen,
+    // so the page shows what really happened instead of looking as if nothing did.
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        if (error?.unconfirmed) client.invalidateQueries();
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,
@@ -12,4 +19,5 @@ export function createQueryClient() {
       mutations: { retry: false },
     },
   });
+  return client;
 }
