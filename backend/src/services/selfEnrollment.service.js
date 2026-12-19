@@ -12,7 +12,7 @@
  *    may legitimately take another section's class), and the instructor sees it was confirmed.
  */
 import { Class, CLASS_STATUSES } from '../models/Class.js';
-import { Student, foldForSearch } from '../models/Student.js';
+import { Student, foldForSearch, titleCaseName } from '../models/Student.js';
 import { Enrollment, ENROLLMENT_STATUSES } from '../models/Enrollment.js';
 import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -103,7 +103,7 @@ export async function selfEnroll(token, input, req) {
       }
 
       await enrollStudentIds(instructorId, classId, [student._id.toString()], req, { session, audit: false });
-      const fullName = `${student.lastName}, ${student.firstName}`;
+      const fullName = `${titleCaseName(student.lastName)}, ${titleCaseName(student.firstName)}`;
       await recordAudit({ userId: instructorId, action: 'ENROLLMENT_SELF', collection: 'enrollments', classId: cls._id, recordId: student._id, newValue: { studentNumber: student.studentNumber, fullName }, metadata: { via: 'QR', ...(mismatched.length ? { confirmedMismatch: mismatched, entered: `${value.course} ${value.yearLevel}-${value.section}` } : {}) }, req }, { session });
       return {
         class: { subjectCode: cls.subjectCode, subjectTitle: cls.subjectTitle, section: cls.section },

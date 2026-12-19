@@ -43,10 +43,27 @@ studentSchema.index({ instructor: 1, archivedAt: 1, lastName: 1, firstName: 1 })
 studentSchema.index({ instructor: 1, course: 1, yearLevel: 1, section: 1 });
 studentSchema.index({ instructor: 1, enrollmentStatus: 1 });
 
+const ROMAN_SUFFIX = /^(II|III|IV|V|VI|VII|VIII|IX)$/;
+
+/**
+ * A name as it should be shown: "DELA CRUZ" → "Dela Cruz", "JUAN PAULO" → "Juan Paulo".
+ * Class lists arrive in capital letters. Only a name written all in capitals (or all in small
+ * letters) is changed: one typed with mixed case, such as "McArthur" or "de la Cruz", is kept
+ * exactly. Display only: the stored name is never changed.
+ */
+export function titleCaseName(name) {
+  if (typeof name !== 'string' || !name) return name;
+  if (name !== name.toLocaleUpperCase() && name !== name.toLocaleLowerCase()) return name;
+  return name
+    .split(/(\s+)/)
+    .map((word) => (ROMAN_SUFFIX.test(word.toUpperCase()) ? word.toUpperCase() : word.toLocaleLowerCase().replace(/(^|[-'’.(])(\p{L})/gu, (_, before, letter) => before + letter.toLocaleUpperCase())))
+    .join('');
+}
+
 /** "Dela Cruz, Juan P." */
 export function formatFullName({ firstName, middleName, lastName }) {
   const middleInitial = middleName ? ` ${middleName.trim()[0].toUpperCase()}.` : '';
-  return `${lastName}, ${firstName}${middleInitial}`;
+  return `${titleCaseName(lastName)}, ${titleCaseName(firstName)}${middleInitial}`;
 }
 
 studentSchema.virtual('fullName').get(function fullName() {
