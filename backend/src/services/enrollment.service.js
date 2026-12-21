@@ -7,6 +7,7 @@ import { runInTransaction } from '../utils/transaction.js';
 import { recordAudit } from './audit.service.js';
 import { getOwnedClass } from './class.service.js';
 import { notifySourceChanged } from './grading/grading.events.js';
+import { includeEnrolledStudents } from './attendance.service.js';
 import { deleteComputedFor } from './grading/grading.repository.js';
 
 /**
@@ -59,6 +60,8 @@ export async function enrollStudentIds(instructorId, classId, studentIds, req, {
   }
 
   if (result.enrolled || result.reinstated) {
+    // Late enrollees join every attendance session already recorded for the class.
+    await includeEnrolledStudents(classId, { session, userId: instructorId });
     const changedIds = ids.filter((id) => existingByStudent.get(id)?.status !== ENROLLMENT_STATUSES.ENROLLED);
     await notifySourceChanged({ classId, periods: ['MIDTERM', 'FINALS'], studentIds: changedIds, reason: 'ENROLLMENT_ADD', userId: instructorId }, { session });
     if (audit) await recordAudit(
@@ -103,6 +106,7 @@ export async function setEnrollmentStatus(instructorId, classId, studentId, { st
   enrollment.dropReason = status === ENROLLMENT_STATUSES.DROPPED ? reason?.trim() || null : null;
   await runInTransaction(async (session) => {
     await enrollment.save({ session });
+    if (status === ENROLLMENT_STATUSES.ENROLLED) await includeEnrolledStudents(classId, { session, userId: instructorId });
     await recordAudit(
       {
         userId: instructorId,

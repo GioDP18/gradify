@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createApp } from '../src/app.js';
 import { useTestDatabase } from './helpers/db.js';
-import { instructorSession, validStudent, validClass } from './helpers/factories.js';
+import { instructorSession, validStudent, validClass, takeAttendance } from './helpers/factories.js';
 
 useTestDatabase();
 const app = createApp();
@@ -30,11 +30,9 @@ beforeEach(async () => {
   for (const name of ['Ana', 'Ben', 'Carla']) students.push((await me.post(`/api/students?classId=${cls.id}`, validStudent({ firstName: name, lastName: `${name}son` }))).body.data);
   const [a, b, c] = students;
 
-  const s1 = (await me.post('/api/attendance/sessions', { classId: cls.id, period: 'MIDTERM', sessionDate: '2026-09-01' })).body.data;
-  await me.put(`/api/attendance/sessions/${s1.id}/records`, { revision: 0, records: [{ studentId: a.id, status: 'ABSENT' }] });
-  const s2 = (await me.post('/api/attendance/sessions', { classId: cls.id, period: 'MIDTERM', sessionDate: '2026-09-08' })).body.data;
-  await me.put(`/api/attendance/sessions/${s2.id}/records`, { revision: 0, records: [{ studentId: b.id, status: 'EXCUSED' }] });
-  await me.post('/api/attendance/sessions', { classId: cls.id, period: 'FINALS', sessionDate: '2026-11-03' });
+  await takeAttendance(me, { classId: cls.id, period: 'MIDTERM', sessionDate: '2026-09-01' }, { [a.id]: 'ABSENT' });
+  await takeAttendance(me, { classId: cls.id, period: 'MIDTERM', sessionDate: '2026-09-08' }, { [b.id]: 'EXCUSED' });
+  await takeAttendance(me, { classId: cls.id, period: 'FINALS', sessionDate: '2026-11-03' });
 
   for (const kind of ['quizzes', 'activities', 'examinations']) {
     const it = await item(kind, 'MIDTERM', `${kind} M`);
@@ -130,8 +128,7 @@ describe('all classes (no classId)', () => {
     const dan = (await me.post(`/api/students?classId=${cls2.id}`, validStudent({ firstName: 'Dan', lastName: 'Danson' }))).body.data;
     const ana = students[0];
     await me.post(`/api/classes/${cls2.id}/enrollments`, { studentIds: [ana.id] });
-    const s = (await me.post('/api/attendance/sessions', { classId: cls2.id, period: 'MIDTERM', sessionDate: '2026-09-01' })).body.data;
-    await me.put(`/api/attendance/sessions/${s.id}/records`, { revision: 0, records: [{ studentId: dan.id, status: 'ABSENT' }] });
+    await takeAttendance(me, { classId: cls2.id, period: 'MIDTERM', sessionDate: '2026-09-01' }, { [dan.id]: 'ABSENT' });
     for (const kind of ['quizzes', 'activities', 'examinations']) {
       const it = (await me.post(`/api/${kind}`, { classId: cls2.id, title: `${kind} 2`, period: 'MIDTERM', date: '2026-09-10', maxScore: 100 })).body.data;
       await me.put(`/api/${kind}/${it.id}/scores`, { revision: 0, scores: [{ studentId: ana.id, score: 100 }, { studentId: dan.id, score: 80 }] });

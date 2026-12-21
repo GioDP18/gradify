@@ -7,7 +7,7 @@ import { attendancePercentage } from '../src/services/grading/grading.calculator
 import { onSourceChanged } from '../src/services/grading/grading.events.js';
 import { todayInTimeZone } from '../src/utils/dates.js';
 import { useTestDatabase } from './helpers/db.js';
-import { instructorSession, validStudent, validClass } from './helpers/factories.js';
+import { instructorSession, validStudent, validClass, takeAttendance } from './helpers/factories.js';
 
 useTestDatabase();
 const app = createApp();
@@ -34,18 +34,18 @@ describe('attendancePercentage (official formula D1)', () => {
 });
 
 describe('creating attendance sessions', () => {
-  it('generates PRESENT records for every currently enrolled student, on the server', async () => {
+  it('generates ABSENT records (attendance not taken yet) for every currently enrolled student, on the server', async () => {
     const res = await newSession({ description: 'Lecture 1' });
     expect(res.status).toBe(201);
-    expect(res.body.data).toMatchObject({ sessionDate: '2026-09-01', period: 'MIDTERM', description: 'Lecture 1', counts: { present: 3, absent: 0, excused: 0, total: 3 }, attendanceRate: 100 });
+    expect(res.body.data).toMatchObject({ sessionDate: '2026-09-01', period: 'MIDTERM', description: 'Lecture 1', counts: { present: 0, absent: 3, excused: 0, total: 3 }, attendanceRate: 0 });
     const records = await AttendanceRecord.find({ session: res.body.data.id }).lean();
     expect(records).toHaveLength(3);
-    expect(records.every((r) => r.status === 'PRESENT' && r.period === 'MIDTERM' && r.class.toString() === cls.id)).toBe(true);
+    expect(records.every((r) => r.status === 'ABSENT' && r.period === 'MIDTERM' && r.class.toString() === cls.id)).toBe(true);
   });
 
   it('ignores any status the client tries to send for new sessions', async () => {
-    const res = await newSession({ records: [{ studentId: students[0].id, status: 'ABSENT' }], status: 'ABSENT' });
-    expect(res.body.data.counts.present).toBe(3);
+    const res = await newSession({ records: [{ studentId: students[0].id, status: 'PRESENT' }], status: 'PRESENT' });
+    expect(res.body.data.counts).toEqual({ present: 0, absent: 3, excused: 0, total: 3 });
   });
 
   it('excludes dropped, archived, and non-enrolled (inactive) students', async () => {
@@ -59,14 +59,63 @@ describe('creating attendance sessions', () => {
     expect(records.map((r) => r.student.toString())).toEqual([d.id]);
   });
 
-  it('does not add students enrolled later to earlier sessions', async () => {
-    const first = (await newSession()).body.data;
+  it('adds a student who enrolls late to every session already recorded, as absent, without touching the others', async () => {
+    const first = await takeAttendance(me, { classId: cls.id, period: 'MIDTERM', sessionDate: '2026-09-01' });
+    const finals = await takeAttendance(me, { classId: cls.id, period: 'FINALS', sessionDate: '2026-11-03' }, { [students[0].id]: 'EXCUSED' });
+    const changes = [];
+    const off = onSourceChanged((change) => changes.push(change));
     const late = (await me.post(`/api/students?classId=${cls.id}`, validStudent())).body.data;
-    const second = (await newSession({ sessionDate: '2026-09-02' })).body.data;
+    off();
 
+    for (const session of [first, finals]) {
+      expect(await AttendanceRecord.countDocuments({ session: session.id })).toBe(4);
+      expect(await AttendanceRecord.findOne({ session: session.id, student: late.id }).lean()).toMatchObject({ status: 'ABSENT', period: session.period });
+    }
+    expect(await AttendanceRecord.countDocuments({ class: cls.id, status: 'PRESENT' })).toBe(5);
+    expect((await AttendanceRecord.findOne({ session: finals.id, student: students[0].id })).status).toBe('EXCUSED');
+    // The grading engine hears about the new student's attendance in both periods.
+    const added = changes.find((c) => c.reason === 'ATTENDANCE_LATE_ENROLLEE');
+    expect(added.periods.sort()).toEqual(['FINALS', 'MIDTERM']);
+    expect(added.studentIds.map(String)).toEqual([late.id]);
+
+    // The instructor can then mark the late student like anyone else, and later sessions include them from the start.
+    const sheet = (await me.get(`/api/attendance/sessions/${first.id}/records`)).body.data;
+    expect(sheet.records).toHaveLength(4);
+    const saved = await me.put(`/api/attendance/sessions/${first.id}/records`, { revision: sheet.session.revision, records: [{ studentId: late.id, status: 'PRESENT' }] });
+    expect(saved.body.data.session.counts).toEqual({ present: 4, absent: 0, excused: 0, total: 4 });
+    const next = (await newSession({ sessionDate: '2026-09-02' })).body.data;
+    expect(await AttendanceRecord.countDocuments({ session: next.id })).toBe(4);
+  });
+
+  it('adds an existing student enrolled into the class later, and a reinstated student for the sessions they missed', async () => {
+    const [a] = students;
+    const outsider = (await me.post('/api/students', validStudent())).body.data;
+    const first = (await newSession()).body.data;
+    await me.post(`/api/classes/${cls.id}/enrollments`, { studentIds: [outsider.id] });
+    expect(await AttendanceRecord.exists({ session: first.id, student: outsider.id })).not.toBeNull();
+
+    await me.put(`/api/classes/${cls.id}/enrollments/${a.id}`, { status: 'DROPPED' });
+    const whileDropped = (await newSession({ sessionDate: '2026-09-02' })).body.data;
+    expect(await AttendanceRecord.exists({ session: whileDropped.id, student: a.id })).toBeNull(); // dropped students are left out
+    await me.put(`/api/classes/${cls.id}/enrollments/${a.id}`, { status: 'ENROLLED' });
+    expect((await AttendanceRecord.findOne({ session: whileDropped.id, student: a.id })).status).toBe('ABSENT');
+    expect(await AttendanceRecord.countDocuments({ session: first.id, student: a.id })).toBe(1); // never doubled
+  });
+
+  it('brings in students who enrolled late before this rule existed, when attendance is opened', async () => {
+    const [a] = students;
+    const first = (await newSession()).body.data;
+    const second = (await newSession({ sessionDate: '2026-09-02' })).body.data;
+    await AttendanceRecord.deleteMany({ student: a.id }); // as if they had enrolled after both sessions, under the old rule
+
+    const list = await me.get(`/api/attendance?classId=${cls.id}`);
+    expect(list.body.data.map((s) => s.counts.total)).toEqual([3, 3]);
+    expect(await AttendanceRecord.countDocuments({ student: a.id, status: 'ABSENT' })).toBe(2);
+
+    await AttendanceRecord.deleteOne({ session: second.id, student: a.id });
+    const sheet = await me.get(`/api/attendance/sessions/${second.id}/records`);
+    expect(sheet.body.data.records).toHaveLength(3);
     expect(await AttendanceRecord.countDocuments({ session: first.id })).toBe(3);
-    expect(await AttendanceRecord.exists({ session: first.id, student: late.id })).toBeNull();
-    expect(await AttendanceRecord.countDocuments({ session: second.id })).toBe(4);
   });
 
   it('prevents duplicate sessions for the same class, date, and period — but allows the other period', async () => {
@@ -118,35 +167,35 @@ describe('updating attendance records', () => {
 
   const save = (records, revision = 0) => me.put(`/api/attendance/sessions/${session.id}/records`, { revision, records });
 
-  it('marks students ABSENT/EXCUSED and back to PRESENT, with counts and audit', async () => {
+  it('marks students PRESENT/EXCUSED and back to ABSENT, with counts and audit', async () => {
     const [a, b] = students;
-    const res = await save([{ studentId: a.id, status: 'ABSENT' }, { studentId: b.id, status: 'EXCUSED' }]);
+    const res = await save([{ studentId: a.id, status: 'PRESENT' }, { studentId: b.id, status: 'EXCUSED' }]);
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ changed: 2, revision: 1 });
     expect(res.body.data.session.counts).toEqual({ present: 1, absent: 1, excused: 1, total: 3 });
     expect(res.body.data.session.attendanceRate).toBeCloseTo(66.6667, 3);
 
-    const restore = await save([{ studentId: a.id, status: 'PRESENT' }], 1);
-    expect(restore.body.data.session.counts.present).toBe(2);
+    const restore = await save([{ studentId: a.id, status: 'ABSENT' }], 1);
+    expect(restore.body.data.session.counts).toEqual({ present: 0, absent: 2, excused: 1, total: 3 });
 
     const entry = await AuditLog.findOne({ action: 'ATTENDANCE_RECORDS_UPDATE' }).sort({ createdAt: 1 }).lean();
-    expect(entry.previousValue).toEqual(expect.arrayContaining([{ student: a.id, status: 'PRESENT' }]));
-    expect(entry.newValue).toEqual(expect.arrayContaining([{ student: a.id, status: 'ABSENT' }, { student: b.id, status: 'EXCUSED' }]));
+    expect(entry.previousValue).toEqual(expect.arrayContaining([{ student: a.id, status: 'ABSENT' }]));
+    expect(entry.newValue).toEqual(expect.arrayContaining([{ student: a.id, status: 'PRESENT' }, { student: b.id, status: 'EXCUSED' }]));
   });
 
   it('rejects a stale revision (another tab saved first) without changing anything', async () => {
     const [a, b] = students;
-    await save([{ studentId: a.id, status: 'ABSENT' }], 0);
-    const stale = await save([{ studentId: b.id, status: 'ABSENT' }], 0);
+    await save([{ studentId: a.id, status: 'PRESENT' }], 0);
+    const stale = await save([{ studentId: b.id, status: 'PRESENT' }], 0);
     expect(stale.status).toBe(409);
     expect(stale.body.error.code).toBe('STALE_REVISION');
-    expect((await AttendanceRecord.findOne({ session: session.id, student: b.id })).status).toBe('PRESENT');
+    expect((await AttendanceRecord.findOne({ session: session.id, student: b.id })).status).toBe('ABSENT');
   });
 
   it('allows only one of two simultaneous saves with the same revision', async () => {
     const [a, b] = students;
     const results = await Promise.all([
-      save([{ studentId: a.id, status: 'ABSENT' }], 0),
+      save([{ studentId: a.id, status: 'PRESENT' }], 0),
       save([{ studentId: b.id, status: 'EXCUSED' }], 0),
     ]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
@@ -157,9 +206,9 @@ describe('updating attendance records', () => {
     const [a] = students;
     expect((await save([{ studentId: a.id, status: 'LATE' }])).status).toBe(422);
     const outsider = (await me.post('/api/students', validStudent())).body.data;
-    const res = await save([{ studentId: a.id, status: 'ABSENT' }, { studentId: outsider.id, status: 'ABSENT' }]);
+    const res = await save([{ studentId: a.id, status: 'PRESENT' }, { studentId: outsider.id, status: 'PRESENT' }]);
     expect(res.status).toBe(422);
-    expect((await AttendanceRecord.findOne({ session: session.id, student: a.id })).status).toBe('PRESENT');
+    expect((await AttendanceRecord.findOne({ session: session.id, student: a.id })).status).toBe('ABSENT');
     expect((await AttendanceSession.findById(session.id)).revision).toBe(0); // rolled back
     expect((await save([{ studentId: a.id, status: 'ABSENT' }, { studentId: a.id, status: 'EXCUSED' }])).status).toBe(422);
   });
@@ -168,7 +217,7 @@ describe('updating attendance records', () => {
     const changes = [];
     const off = onSourceChanged((change) => changes.push(change));
     const [a, b] = students;
-    await save([{ studentId: a.id, status: 'ABSENT' }, { studentId: b.id, status: 'PRESENT' }]);
+    await save([{ studentId: a.id, status: 'PRESENT' }, { studentId: b.id, status: 'ABSENT' }]);
     off();
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ periods: ['MIDTERM'], reason: 'ATTENDANCE_RECORDS_UPDATE' });
@@ -178,7 +227,7 @@ describe('updating attendance records', () => {
   it('lists records with student details, sorted by name', async () => {
     const res = await me.get(`/api/attendance/sessions/${session.id}/records`);
     expect(res.body.data.records).toHaveLength(3);
-    expect(res.body.data.records[0]).toMatchObject({ status: 'PRESENT', enrollmentStatus: 'ENROLLED', archived: false });
+    expect(res.body.data.records[0]).toMatchObject({ status: 'ABSENT', enrollmentStatus: 'ENROLLED', archived: false });
     expect(res.body.data.session.revision).toBe(0);
   });
 });
@@ -201,23 +250,22 @@ describe('editing and deleting sessions', () => {
 
   it('deletes a session with its records and keeps a snapshot in the audit log', async () => {
     const s = (await newSession()).body.data;
-    await me.put(`/api/attendance/sessions/${s.id}/records`, { revision: 0, records: [{ studentId: students[0].id, status: 'ABSENT' }] });
+    await me.put(`/api/attendance/sessions/${s.id}/records`, { revision: 0, records: [{ studentId: students[0].id, status: 'PRESENT' }] });
     expect((await me.del(`/api/attendance/sessions/${s.id}`)).status).toBe(204);
     expect(await AttendanceRecord.countDocuments({ session: s.id })).toBe(0);
     const entry = await AuditLog.findOne({ action: 'ATTENDANCE_SESSION_DELETE' }).lean();
     expect(entry.previousValue.records).toHaveLength(3);
-    expect(entry.previousValue.records).toEqual(expect.arrayContaining([{ student: students[0].id, status: 'ABSENT' }]));
+    expect(entry.previousValue.records).toEqual(expect.arrayContaining([{ student: students[0].id, status: 'PRESENT' }]));
   });
 });
 
 describe('listing and summaries', () => {
   beforeEach(async () => {
     const [a, b] = students;
-    const s1 = (await newSession({ sessionDate: '2026-09-01' })).body.data;
-    const s2 = (await newSession({ sessionDate: '2026-09-08' })).body.data;
-    await newSession({ sessionDate: '2026-11-03', period: 'FINALS' });
-    await me.put(`/api/attendance/sessions/${s1.id}/records`, { revision: 0, records: [{ studentId: a.id, status: 'ABSENT' }] });
-    await me.put(`/api/attendance/sessions/${s2.id}/records`, { revision: 0, records: [{ studentId: a.id, status: 'EXCUSED' }, { studentId: b.id, status: 'ABSENT' }] });
+    const at = (sessionDate, period, marks) => takeAttendance(me, { classId: cls.id, period, sessionDate }, marks);
+    await at('2026-09-01', 'MIDTERM', { [a.id]: 'ABSENT' });
+    await at('2026-09-08', 'MIDTERM', { [a.id]: 'EXCUSED', [b.id]: 'ABSENT' });
+    await at('2026-11-03', 'FINALS');
   });
 
   it('lists sessions newest first with counts, separated by period and filterable by date', async () => {

@@ -70,3 +70,21 @@ export const validClass = (overrides = {}) => ({
   termEndDate: '2026-12-18',
   ...overrides,
 });
+
+/**
+ * Creates an attendance session and takes the attendance: a new session starts with everyone
+ * absent, so this marks everyone present except the students given in `marks`
+ * ({ [studentId]: 'ABSENT' | 'EXCUSED' }). Returns the session (now at revision 1).
+ */
+export async function takeAttendance(agent, body, marks = {}) {
+  const created = await agent.post('/api/attendance/sessions', body);
+  if (created.status !== 201) throw new Error(`session not created: ${created.status} ${JSON.stringify(created.body)}`);
+  const session = created.body.data;
+  const sheet = (await agent.get(`/api/attendance/sessions/${session.id}/records`)).body.data;
+  const saved = await agent.put(`/api/attendance/sessions/${session.id}/records`, {
+    revision: session.revision,
+    records: sheet.records.map((r) => ({ studentId: r.studentId, status: marks[r.studentId] ?? 'PRESENT' })),
+  });
+  if (saved.status !== 200) throw new Error(`attendance not saved: ${saved.status} ${JSON.stringify(saved.body)}`);
+  return saved.body.data.session;
+}

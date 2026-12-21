@@ -26,7 +26,7 @@ QR enrollment: open QR enrollment for the class, turn on Accept enrollments, sho
 Drop a student from the Students page with a reason (they get DRP instead of a grade); Reinstate brings them back with their records.
 
 ATTENDANCE
-Attendance > choose the class > create a session for a date and period (Midterm or Finals). Everyone starts Present; mark Absent or Excused; save. A session includes the students enrolled when it was created; late enrollees are in later sessions. Excused counts the same as present.
+Attendance > choose the class > create a session for a date and period (Midterm or Finals). Everyone starts Absent; mark who is Present or Excused; save. A student who enrolls late is added to every session already recorded, as Absent, for the instructor to correct. Excused counts the same as present.
 "This was changed elsewhere... Reload to see the latest": it was saved from another tab or device; click Reload latest and redo the change.
 
 SCORES

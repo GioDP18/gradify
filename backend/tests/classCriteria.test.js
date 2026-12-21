@@ -8,7 +8,7 @@ import { createApp } from '../src/app.js';
 import { AuditLog } from '../src/models/AuditLog.js';
 import { ComponentItem } from '../src/models/assessments.js';
 import { useTestDatabase } from './helpers/db.js';
-import { instructorSession, adminSession, validStudent, validClass } from './helpers/factories.js';
+import { instructorSession, adminSession, validStudent, validClass, takeAttendance } from './helpers/factories.js';
 
 useTestDatabase();
 const app = createApp();
@@ -32,7 +32,7 @@ async function item(path, period, scoreValue, classId = cls.id) {
 /** Ana: attendance 100%, quizzes 80, activities 90, exam 70 (Midterm) and 90 (Finals): Midterm 80%, Finals 88%, overall 84.8% → 2.0. */
 async function records() {
   for (const [period, date, exam] of [['MIDTERM', '2026-08-03', 70], ['FINALS', '2026-10-05', 90]]) {
-    await me.post('/api/attendance/sessions', { classId: cls.id, period, sessionDate: date });
+    await takeAttendance(me, { classId: cls.id, period, sessionDate: date });
     await item('quizzes', period, 80);
     await item('activities', period, 90);
     await item('examinations', period, exam);
