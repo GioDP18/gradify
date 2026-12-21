@@ -62,7 +62,7 @@ describe('attendance sessions page', () => {
     const { router } = renderApp('/attendance');
     await userEvent.click(await screen.findByRole('button', { name: /New session/ }));
     const dialog = await screen.findByRole('dialog', { name: 'New attendance session' });
-    expect(dialog).toHaveTextContent('will start as Present');
+    expect(dialog).toHaveTextContent('will start as Absent');
     expect(within(dialog).getByLabelText(/Grading period/)).toHaveValue('MIDTERM');
     const date = within(dialog).getByLabelText(/Date/);
     await userEvent.clear(date);

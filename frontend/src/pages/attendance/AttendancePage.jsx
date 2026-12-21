@@ -111,7 +111,7 @@ export default function AttendancePage() {
       setFormTarget(null);
     } else {
       const created = await createSession.mutateAsync({ ...values, classId: activeClass.id });
-      toast.success(`Session created — ${created.counts.total} students marked present.`);
+      toast.success(`Session created. All ${created.counts.total} students start as absent: mark who is present.`);
       setFormTarget(null);
       navigate(`/attendance/${created.id}`);
     }
@@ -202,7 +202,7 @@ export default function AttendancePage() {
                   <EmptyState title="No sessions in this date range" />
                 ) : (
                   <EmptyState icon={CalendarCheck} title={`No ${periodLabel(period)} sessions yet`}
-                    description={`Create a session to take attendance for ${formatClassLabel(activeClass)}. Everyone starts as present.`}
+                    description={`Create a session to take attendance for ${formatClassLabel(activeClass)}. Everyone starts as absent, and you mark who is present.`}
                     action={<button type="button" className="btn btn-primary" onClick={() => setFormTarget({})}>New session</button>} />
                 )
               }

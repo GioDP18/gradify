@@ -87,7 +87,7 @@ export default function SessionFormModal({ open, session, defaultPeriod, classLa
         {!isEdit && (
           <p className="small text-muted-evsu mb-0">
             All {studentCount !== undefined ? <strong>{studentCount}</strong> : ''} students currently enrolled in <strong>{classLabel}</strong> will
-            start as <strong>Present</strong>. You only need to mark who is absent or excused.
+            start as <strong>Absent</strong>. Mark who is present or excused.
           </p>
         )}
       </form>

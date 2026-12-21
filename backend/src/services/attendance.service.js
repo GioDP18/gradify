@@ -80,7 +80,8 @@ function assertClassActive(cls) {
 }
 
 export async function listSessions(instructorId, { classId, period, from, to, page = 1, limit = 50 }) {
-  await getOwnedClass(instructorId, classId);
+  const cls = await getOwnedClass(instructorId, classId);
+  if (cls.status === CLASS_STATUSES.ACTIVE) await includeEnrolledStudents(classId, { userId: instructorId });
   const filter = { class: classId };
   if (period) filter.period = period;
   if (from || to) {
@@ -106,8 +107,55 @@ export async function getSession(instructorId, sessionId) {
 }
 
 /**
- * Creates a session and — on the server — one PRESENT record for every currently enrolled
- * student, atomically. Students enrolled later never appear in this session.
+ * Makes sure every currently enrolled student of a class is in every attendance session of that
+ * class. A student who enrolls after sessions were recorded (or is reinstated) is added to each
+ * of them as ABSENT, the same way a new session starts, for the instructor to correct.
+ * Students who already have a record are never touched. Returns how many records were added.
+ *
+ * Called when students are enrolled or reinstated, and when attendance is opened (which also
+ * brings in students who enrolled late before this rule existed).
+ */
+export async function includeEnrolledStudents(classId, { session = null, userId = null } = {}) {
+  const sessions = await AttendanceSession.find({ class: classId }).select('_id period').session(session).lean();
+  if (sessions.length === 0) return 0;
+  const studentIds = await findCurrentlyEnrolledStudentIds(classId, { session });
+  if (studentIds.length === 0) return 0;
+
+  // One pass tells who is short of records; only those students are looked at in detail.
+  const held = await AttendanceRecord.aggregate([
+    { $match: { class: new ObjectId(String(classId)), student: { $in: studentIds.map((id) => new ObjectId(String(id))) } } },
+    { $group: { _id: '$student', n: { $sum: 1 } } },
+  ]).session(session);
+  const heldByStudent = new Map(held.map((h) => [h._id.toString(), h.n]));
+  const short = studentIds.filter((id) => (heldByStudent.get(String(id)) ?? 0) < sessions.length);
+  if (short.length === 0) return 0;
+
+  const existing = await AttendanceRecord.find({ class: classId, student: { $in: short } }).select('session student').session(session).lean();
+  const has = new Set(existing.map((r) => `${r.session}|${r.student}`));
+  const missing = [];
+  for (const s of sessions) {
+    for (const student of short) {
+      if (!has.has(`${s._id}|${student}`)) missing.push({ session: s._id, student, class: classId, period: s.period, status: 'ABSENT' });
+    }
+  }
+  if (missing.length === 0) return 0;
+  try {
+    await AttendanceRecord.insertMany(missing, { session, ordered: false });
+  } catch (error) {
+    // Two pages opened at once may both add the same student: the second finds them already there.
+    if (session || (error?.code !== 11000 && !error?.writeErrors?.every((e) => (e.code ?? e.err?.code) === 11000))) throw error;
+  }
+  await notifySourceChanged(
+    { classId, periods: [...new Set(sessions.map((s) => s.period))], studentIds: short, reason: 'ATTENDANCE_LATE_ENROLLEE', userId },
+    { session },
+  );
+  return missing.length;
+}
+
+/**
+ * Creates a session and — on the server — one ABSENT record for every currently enrolled
+ * student, atomically; the instructor then marks who is present. Students enrolled later are
+ * added to the session by includeEnrolledStudents().
  */
 export async function createSession(instructorId, { classId, period, sessionDate, description }, req) {
   const cls = await getOwnedClass(instructorId, classId);
@@ -127,7 +175,7 @@ export async function createSession(instructorId, { classId, period, sessionDate
         { session: txn },
       );
       await AttendanceRecord.insertMany(
-        studentIds.map((student) => ({ session: doc._id, student, class: classId, period, status: 'PRESENT' })),
+        studentIds.map((student) => ({ session: doc._id, student, class: classId, period, status: 'ABSENT' })),
         { session: txn },
       );
       await recordAudit(
@@ -145,7 +193,7 @@ export async function createSession(instructorId, { classId, period, sessionDate
       await notifySourceChanged({ classId, periods: [period], studentIds, reason: 'ATTENDANCE_SESSION_CREATE', userId: instructorId }, { session: txn });
       return { doc, total: studentIds.length };
     });
-    return toPublicSession(created.doc, { present: created.total, absent: 0, excused: 0, total: created.total });
+    return toPublicSession(created.doc, { present: 0, absent: created.total, excused: 0, total: created.total });
   } catch (error) {
     if (error?.code === 11000) throw duplicateSessionError(date, period);
     throw error;
@@ -226,7 +274,8 @@ export async function deleteSession(instructorId, sessionId, req) {
 }
 
 export async function getSessionRecords(instructorId, sessionId) {
-  const { session } = await getOwnedSession(instructorId, sessionId);
+  const { session, cls } = await getOwnedSession(instructorId, sessionId);
+  if (cls.status === CLASS_STATUSES.ACTIVE) await includeEnrolledStudents(session.class, { userId: instructorId });
   const records = await AttendanceRecord.find({ session: session._id }).lean();
   const students = await Student.find({ _id: { $in: records.map((r) => r.student) } }).lean();
   const enrollments = await Enrollment.find({ class: session.class, student: { $in: records.map((r) => r.student) } }).lean();

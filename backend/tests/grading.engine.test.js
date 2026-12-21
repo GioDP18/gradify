@@ -10,7 +10,7 @@ import { GradingConfiguration } from '../src/models/GradingConfiguration.js';
 import { AuditLog } from '../src/models/AuditLog.js';
 import { sweep } from '../src/services/grading/grading.service.js';
 import { useTestDatabase } from './helpers/db.js';
-import { instructorSession, adminSession, validStudent, validClass } from './helpers/factories.js';
+import { instructorSession, adminSession, validStudent, validClass, takeAttendance } from './helpers/factories.js';
 
 useTestDatabase();
 const app = createApp();
@@ -33,11 +33,8 @@ async function score(kind, item, entries) {
 }
 async function sessions(period, count, absentees = {}) {
   for (let i = 1; i <= count; i += 1) {
-    const s = (await me.post('/api/attendance/sessions', { classId: cls.id, period, sessionDate: period === 'MIDTERM' ? day(i) : `2026-07-${String(i).padStart(2, '0')}` })).body.data;
     const absent = absentees[i] ?? [];
-    if (absent.length) {
-      await me.put(`/api/attendance/sessions/${s.id}/records`, { revision: 0, records: absent.map((st) => ({ studentId: st.id, status: 'ABSENT' })) });
-    }
+    await takeAttendance(me, { classId: cls.id, period, sessionDate: period === 'MIDTERM' ? day(i) : `2026-07-${String(i).padStart(2, '0')}` }, Object.fromEntries(absent.map((st) => [st.id, 'ABSENT'])));
   }
 }
 const grade = async (period, student) => (await me.get(`/api/grading/${period}/student/${student.id}?classId=${cls.id}`)).body.data.grade;

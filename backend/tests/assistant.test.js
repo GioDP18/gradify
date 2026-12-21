@@ -4,7 +4,7 @@ import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config/env.js';
 import { setAssistantForTests } from '../src/services/assistant/assistant.service.js';
 import { useTestDatabase } from './helpers/db.js';
-import { adminSession, instructorSession, validClass, validStudent } from './helpers/factories.js';
+import { adminSession, instructorSession, validClass, validStudent, takeAttendance } from './helpers/factories.js';
 import { AssistantChat } from '../src/models/AssistantChat.js';
 import { MAX_CHATS } from '../src/services/assistant/chatHistory.service.js';
 
@@ -44,7 +44,7 @@ async function instructorWithClass() {
   const students = [];
   for (const [firstName, lastName] of [['Ana', 'Reyes'], ['Ben', 'Cruz']]) students.push((await me.post(`/api/students?classId=${cls.id}`, validStudent({ firstName, lastName }))).body.data);
   const [ana, ben] = students;
-  await me.post('/api/attendance/sessions', { classId: cls.id, period: 'MIDTERM', sessionDate: '2026-09-01' });
+  await takeAttendance(me, { classId: cls.id, period: 'MIDTERM', sessionDate: '2026-09-01' });
   for (const kind of ['quizzes', 'activities', 'examinations']) {
     const item = (await me.post(`/api/${kind}`, { classId: cls.id, title: `${kind} M`, period: 'MIDTERM', date: '2026-09-10', maxScore: 100 })).body.data;
     const sheet = await me.get(`/api/${kind}/${item.id}/scores`);
